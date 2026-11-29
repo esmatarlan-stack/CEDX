@@ -48,12 +48,12 @@
   const T = TR ? {
     h: 'Use case thumbnail', sub: 'Tasarımın son karesi thumbnail çerçevesine yerleştiriliyor.',
     loading: 'Tasarım yükleniyor…', assets: 'Görseller bekleniyor…', capture: 'Kare yakalanıyor…', compose: 'Thumbnail hazırlanıyor…',
-    dl: 'PNG indir', open: 'Tasarımı aç', again: 'Yeniden oluştur', fail: 'Thumbnail oluşturulamadı: ', ready: 'Hazır. 2904 × 1792 px PNG.',
+    dl: 'PNG indir', open: 'Tasarımı aç', again: 'Yeniden oluştur', fail: 'Thumbnail oluşturulamadı: ', ready: 'Hazır. 1452 × 896 px PNG.',
     noType: 'Linkte type= yok. Use Case Creator\'ın verdiği Design linkini kullan, sadece play.html yerine thumb.html yaz.',
   } : {
     h: 'Use case thumbnail', sub: 'The last frame of the design is placed into the thumbnail frame.',
     loading: 'Loading the design…', assets: 'Waiting for images…', capture: 'Capturing the frame…', compose: 'Building the thumbnail…',
-    dl: 'Download PNG', open: 'Open the design', again: 'Rebuild', fail: 'The thumbnail could not be created: ', ready: 'Ready. 2904 × 1792 px PNG.',
+    dl: 'Download PNG', open: 'Open the design', again: 'Rebuild', fail: 'The thumbnail could not be created: ', ready: 'Ready. 1452 × 896 px PNG.',
     noType: 'The link has no type=. Use the Design link from Use Case Creator and write thumb.html instead of play.html.',
   };
   const $ = (id) => document.getElementById(id);
@@ -155,7 +155,7 @@
     return { shot: await blobImg(res.blob), W, H, surface, logoSrc };
   }
 
-  // ---------- 2. draw the thumbnail (1452 × 896 layout, exported at 2×) ----------
+  // ---------- 2. draw the thumbnail (on the empty thumbnail background) ----------
   function rr(ctx, x, y, w, h, r) {
     const R = typeof r === 'number' ? [r, r, r, r] : r;
     ctx.beginPath(); ctx.moveTo(x + R[0], y);
@@ -164,82 +164,30 @@
     ctx.lineTo(x + R[3], y + h); ctx.quadraticCurveTo(x, y + h, x, y + h - R[3]);
     ctx.lineTo(x, y + R[0]); ctx.quadraticCurveTo(x, y, x + R[0], y); ctx.closePath();
   }
+  // Background: engine/Thumbnail.png (the empty Insider One thumbnail, 363 × 224 at 4×). The use case output sits on it.
+  const loadImg = (src) => new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => rej(new Error(src + ' could not be loaded')); i.src = src; });
   async function compose(cap) {
     status(T.compose, 0.9);
-    try { await document.fonts.load('600 16px Inter'); } catch (e) {}
-    const S = 2, CW = 1452, CH = 896;
-    const cv = document.createElement('canvas'); cv.width = CW * S; cv.height = CH * S;
-    const ctx = cv.getContext('2d'); ctx.scale(S, S);
-    const brand = param('brand') || '';
-    const BG = '#18181B';
-
-    // frame with rounded corners
-    rr(ctx, 0, 0, CW, CH, 44); ctx.save(); ctx.clip();
-    let g = ctx.createLinearGradient(0, 0, 0, CH);
-    g.addColorStop(0, '#261A28'); g.addColorStop(0.42, '#1E1A22'); g.addColorStop(0.78, BG); g.addColorStop(1, BG);
-    ctx.fillStyle = g; ctx.fillRect(0, 0, CW, CH);
-    // soft background circles
-    ctx.fillStyle = 'rgba(255,255,255,0.022)';
-    ctx.beginPath(); ctx.arc(1055, 445, 222, 0, Math.PI * 2); ctx.fill();
-    ctx.beginPath(); ctx.arc(560, 700, 390, 0, Math.PI * 2); ctx.fill();
-
-    // phone
-    const PX = 453, PW = 613, PY = 100, PH = 900;
-    ctx.fillStyle = '#323234'; rr(ctx, PX, PY, PW, PH, [118, 118, 0, 0]); ctx.fill();
-    const SX = PX + 8, SY = PY + 8, SW = PW - 16;
-    ctx.save(); rr(ctx, SX, SY, SW, PH, [110, 110, 0, 0]); ctx.clip();
-    ctx.fillStyle = '#222222'; ctx.fillRect(SX, SY, SW, 194);
-    g = ctx.createLinearGradient(0, SY + 194, 0, 700); g.addColorStop(0, '#444344'); g.addColorStop(1, '#2a292b');
-    ctx.fillStyle = g; ctx.fillRect(SX, SY + 194, SW, PH);
-    ctx.restore();
-    // header: back arrow, logo, brand name
-    ctx.strokeStyle = '#f2f2f2'; ctx.lineWidth = 3.6; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
-    ctx.beginPath(); ctx.moveTo(509, 200); ctx.lineTo(495, 214); ctx.lineTo(509, 228); ctx.stroke();
-    const LX = 765, LY = 216, LR = 30;
-    ctx.fillStyle = '#1a1a1a'; ctx.beginPath(); ctx.arc(LX, LY, LR, 0, Math.PI * 2); ctx.fill();
-    const logo = await safeImage(cap.logoSrc);
-    if (logo) {
-      ctx.save(); ctx.beginPath(); ctx.arc(LX, LY, LR, 0, Math.PI * 2); ctx.clip();
-      ctx.fillStyle = '#ffffff'; ctx.fillRect(LX - LR, LY - LR, LR * 2, LR * 2);
-      const k = Math.min((LR * 1.5) / logo.naturalWidth, (LR * 1.5) / logo.naturalHeight);
-      const lw = logo.naturalWidth * k, lh = logo.naturalHeight * k;
-      ctx.drawImage(logo, LX - lw / 2, LY - lh / 2, lw, lh); ctx.restore();
-    } else if (brand) {
-      ctx.fillStyle = '#f4f4f4'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      let fs = 26; ctx.font = `${fs}px Georgia, 'Times New Roman', serif`;
-      const word = brand.length <= 6 ? brand : brand.split(/\s+/).map((x) => x[0]).join('').slice(0, 3).toUpperCase();
-      while (ctx.measureText(word).width > LR * 1.7 && fs > 12) { fs--; ctx.font = `${fs}px Georgia, 'Times New Roman', serif`; }
-      ctx.fillText(word, LX, LY + 1);
-    }
-    if (brand) {
-      ctx.font = '500 16px Inter, system-ui, sans-serif'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#ededed';
-      let name = brand; while (ctx.measureText(name).width > 260 && name.length > 3) name = name.slice(0, -2);
-      if (name !== brand) name += '…';
-      const tw = ctx.measureText(name).width, x0 = LX - (tw + 16) / 2;
-      ctx.fillText(name, x0, 268);
-      ctx.strokeStyle = '#d8d8d8'; ctx.lineWidth = 1.6;
-      ctx.beginPath(); ctx.moveTo(x0 + tw + 10, 262); ctx.lineTo(x0 + tw + 15, 267); ctx.lineTo(x0 + tw + 10, 272); ctx.stroke();
-    }
-
-    const fade = (from, to) => { const f = ctx.createLinearGradient(0, from, 0, to); f.addColorStop(0, 'rgba(24,24,27,0)'); f.addColorStop(1, 'rgba(24,24,27,1)'); ctx.fillStyle = f; ctx.fillRect(0, from, CW, CH - from); };
-
-    // the use case output, where the message bubble sits
-    const shot = cap.shot, mobile = cap.surface === 'mobile';
-    let cw, ch, cx, cy;
-    // mobile outputs are shown whole (their message often sits at the bottom of the screen)
-    if (mobile) { ch = 560; cw = ch * cap.W / cap.H; if (cw > 340) { cw = 340; ch = cw * cap.H / cap.W; } cx = 520 - cw / 2; cy = 290; }
-    else { cw = 680; ch = cw * cap.H / cap.W; if (ch > 430) { ch = 430; cw = ch * cap.W / cap.H; } cx = Math.max(150, 640 - cw / 2 - 25); cy = 330; }
-    fade(560, 770);
+    const bg = await loadImg('Thumbnail.png');
+    const CW = bg.naturalWidth || 1452, CH = bg.naturalHeight || 896;
+    const cv = document.createElement('canvas'); cv.width = CW; cv.height = CH;
+    const ctx = cv.getContext('2d');
+    ctx.drawImage(bg, 0, 0, CW, CH);
+    // output card, centred, as large as fits with a margin; mobile screens are shown whole
+    const u = CW / 1452, mobile = cap.surface === 'mobile';
+    const maxW = (mobile ? 420 : 1120) * u, maxH = (mobile ? 760 : 700) * u;
+    let cw = maxW, ch = cw * cap.H / cap.W;
+    if (ch > maxH) { ch = maxH; cw = ch * cap.W / cap.H; }
+    const cx = (CW - cw) / 2, cy = (CH - ch) / 2, r = (mobile ? 34 : 24) * u;
     ctx.save();
-    ctx.shadowColor = 'rgba(0,0,0,0.5)'; ctx.shadowBlur = 50; ctx.shadowOffsetY = 18;
-    ctx.fillStyle = '#3a3739'; rr(ctx, cx, cy, cw, ch, 22); ctx.fill();
+    ctx.shadowColor = 'rgba(0,0,0,0.55)'; ctx.shadowBlur = 60 * u; ctx.shadowOffsetY = 22 * u;
+    ctx.fillStyle = '#2a282b'; rr(ctx, cx, cy, cw, ch, r); ctx.fill();
     ctx.restore();
-    ctx.save(); rr(ctx, cx, cy, cw, ch, 22); ctx.clip();
+    ctx.save(); rr(ctx, cx, cy, cw, ch, r); ctx.clip();
     ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
-    ctx.drawImage(shot, cx, cy, cw, ch);
+    ctx.drawImage(cap.shot, cx, cy, cw, ch);
     ctx.restore();
-    ctx.strokeStyle = 'rgba(255,255,255,0.10)'; ctx.lineWidth = 1.2; rr(ctx, cx + 0.5, cy + 0.5, cw - 1, ch - 1, 22); ctx.stroke();
-    ctx.restore();
+    ctx.strokeStyle = 'rgba(255,255,255,0.10)'; ctx.lineWidth = 1.5 * u; rr(ctx, cx + 0.75, cy + 0.75, cw - 1.5, ch - 1.5, r); ctx.stroke();
     return cv;
   }
 
