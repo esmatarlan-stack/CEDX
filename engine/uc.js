@@ -671,7 +671,7 @@
     if (surface === 'mobile') scr.append(h(STATUS));
     const TR_ = /^tr/i.test(cfg.lang || '');
     if (site) scr.append(h(`<div class="uc-site" data-site="${esc(site)}"></div>`));
-    else if (demoIndustry(cfg.industry)) scr.append(h(demoStore(demoIndustry(cfg.industry), cfg, name, domain, TR_)));
+    else if (demoIndustry(cfg.industry || [name, cfg.title, cfg.sub].filter(Boolean).join(' '))) scr.append(h(demoStore(demoIndustry(cfg.industry || [name, cfg.title, cfg.sub].filter(Boolean).join(' ')), cfg, name, domain, TR_)));
     else scr.append(h(`<div class="uc-nosite"><div class="nb"><span class="lg">${esc(name)}</span><i></i><i></i><i></i><i></i></div><div class="nh"></div><div class="ng"><i></i><i></i><i></i><i></i></div></div>`));
     window.UC_BRANDNAME = name; window.UC_DOMAIN = domain;
     const L = /^tr/i.test(cfg.lang || root.lang || '') ? TXT.tr : TXT.en;
@@ -886,12 +886,14 @@
     telecommunications: 'telco', telecom: 'telco', telco: 'telco', mobileoperator: 'telco',
     supermarketsstores: 'grocery', supermarkets: 'grocery', grocery: 'grocery',
     giftcards: 'giftcards', giftcard: 'giftcards', cars: 'automotive', auto: 'automotive', automotive: 'automotive' };
-  const IND_KEYWORDS = [[/hotel|resort|stay|rental|booking|villa|airbnb/, 'rental'], [/airline|flight|travel|tour|ota/, 'travel'], [/fintech|payment|wallet|bank|financ|credit|loan|invest/, 'banking'],
-    [/insur/, 'insurance'], [/telco|telecom|mobile ?operator|broadband|isp/, 'telco'], [/bet|casino/, 'betting'], [/lotter/, 'lottery'], [/gam/, 'gaming'],
-    [/educat|learn|course|school|universit/, 'education'], [/job|career|recruit|employ/, 'jobs'], [/health|pharma|clinic|hospital|wellness/, 'health'],
-    [/charit|non.?profit|ngo|donat/, 'nonprofit'], [/b2b|saas|software|corporate|business/, 'corporate'], [/compar/, 'comparison'],
-    [/news|media|publish|magazine|stream/, 'news'], [/ticket|event|entertain|cinema|concert/, 'tickets'], [/restaurant|food|delivery|qsr|cafe/, 'food'],
-    [/auto|car|vehicle|motor/, 'automotive'], [/real ?estate|propert|classified/, 'realestate'], [/gift/, 'giftcards'], [/grocer|supermarket|fmcg|market/, 'grocery']];
+  const IND_KEYWORDS = [[/hotel|resort|\bstays?\b|rental|booking|villa|airbnb|hostel/, 'rental'], [/airline|flight|travel|\btour|\bota\b/, 'travel'],
+    [/fintech|payment|wallet|\bbank|financ|credit|\bloans?\b|invest/, 'banking'], [/insur/, 'insurance'], [/telco|telecom|mobile operator|broadband|\bisp\b/, 'telco'],
+    [/\bbet(s|ting)?\b|casino|sportsbook/, 'betting'], [/lotter|\blotto\b/, 'lottery'], [/\bgam(e|es|ing)\b/, 'gaming'],
+    [/educat|e-?learning|\bcourses?\b|school|universit/, 'education'], [/\bjobs?\b|career|recruit|employ/, 'jobs'], [/health|pharma|clinic|hospital|wellness/, 'health'],
+    [/charit|non.?profit|\bngo\b|donat/, 'nonprofit'], [/\bb2b\b|saas|software|corporate/, 'corporate'], [/comparison|compare/, 'comparison'],
+    [/\bnews\b|media|publish|magazine/, 'news'], [/ticket|entertain|cinema|concert|theatre|theater/, 'tickets'], [/restaurant|food|delivery|\bqsr\b|\bcafe/, 'food'],
+    [/automotive|\bcars?\b|vehicle|motors?\b|dealership/, 'automotive'], [/real ?estate|propert|classified/, 'realestate'], [/gift ?cards?/, 'giftcards'],
+    [/grocer|supermarket|\bfmcg\b/, 'grocery']];
   function demoIndustry(x) {
     if (!x) return null; const raw = String(x).toLowerCase(), k = raw.replace(/[^a-z]/g, '');
     const hit = INDUSTRIES[k] || INDUSTRIES[IND_ALIAS[k]]; if (hit) return hit;
@@ -1337,7 +1339,14 @@
         const cta = (it.ch === 'inapp' ? cfg.inappCta : null) || cfg.onsiteCta || btn || (S.noOffer ? (TRx ? 'Devam et' : 'Continue') : (TRx ? 'Kodu kullan' : 'Use code'));
         const code = S.noOffer ? '' : `<div class="sc-code">${esc(S.coupon)}</div>`;
         const card = `<div class="ucp-pad">${logo(S.domain, 'sc-plogo')}<h2 class="${title.length > 60 ? 'long' : ''}">${bold(title)}</h2>${code}<button class="cta">${esc(cta)}</button></div>`;
-        if (it.ch === 'inapp') return `<div class="sc-phone sm sc-amock" id="${id}" data-uc-hidden><div class="scr sc-inapp"><div class="bar"><b>${esc(S.name)}</b></div><div class="ghost"><i></i><i></i><i></i></div><div class="ucp sc-iam">${card}</div></div></div>`;
+        if (/concierge|assistant|agent one|\bchat|asistan|sohbet|support agent/i.test(title + ' ' + (it.full || ''))) {
+          const qr = (Array.isArray(cfg.quick) ? cfg.quick : (TRx ? ['Oda müsaitliği', 'Kahvaltı', 'Otopark'] : ['Check availability', 'Ask about breakfast', 'Parking'])).slice(0, 3);
+          const greet = cfg.greeting || (TRx ? 'Merhaba! Size nasıl yardımcı olabilirim?' : 'Hi! How can I help you today?');
+          return `<div class="sc-amock sc-achat" id="${id}" data-uc-hidden><div class="hd"><span class="av">${logo(S.domain)}</span><div><b>${bold(title)}</b><small>${TRx ? 'Genellikle hemen yanıt verir' : 'Usually replies instantly'}</small></div></div>
+            <div class="bd"><div class="msg">${bold(greet)}</div><div class="qr">${qr.map((q) => `<span>${esc(q)}</span>`).join('')}</div></div>
+            <div class="ft"><span>${esc(cfg.placeholder || (TRx ? 'Mesajını yaz…' : 'Type a message…'))}</span><i>➤</i></div></div>`;
+        }
+        if (it.ch === 'inapp') return `<div class="sc-phone sm sc-amock\" id="${id}" data-uc-hidden><div class="scr sc-inapp"><div class="bar"><b>${esc(S.name)}</b></div><div class="ghost"><i></i><i></i><i></i></div><div class="ucp sc-iam">${card}</div></div></div>`;
         return `<div class="ucp sc-amock sc-aon" id="${id}" data-uc-hidden>${card}</div>`;
       }
       return `<div class="sc-phone sm sc-amock" id="${id}" data-uc-hidden><div class="scr sc-lock"><div class="clock">9:41</div><div class="ucn-ios"><div class="ic light">${logo(S.domain)}</div><div class="main"><div class="l1">${esc(S.name)}<span>${esc(J0.now)}</span></div><div class="b"><b>${esc(val('pushTitle', S.customer))}</b> ${bold(val('pushText'))}</div></div><img class="thumb" data-uc-product="1" alt=""></div></div></div>`;
@@ -1374,8 +1383,14 @@
     let t = UCJ.animateBuild(T, Jb, 0, 0.2) + 0.4;
     const P = UCJ.persona(Jb, { name: S.customer, initial: S.customer[0], color: getComputedStyle(document.documentElement).getPropertyValue('--brand').trim() || '#e8462b' });
     const walk = [[main[0].id, t]]; T.show('#sc-dim', t, { anim: 'fade', dur: 0.4 });
-    UCJ.check(T, Jb, main[0].id, t + 0.3);
     let prevMock = null;
+    if (main[0].mock) {   // the flow starts with a channel (e.g. an on-site concierge chat): show its message first
+      UCJ.active(T, Jb, main[0].id, t, t + 2.8);
+      T.show('#' + main[0].mock, t + 0.2, { anim: 'up', dur: 0.45 });
+      UCJ.link(T, Jb, main[0].id, 'right', [820, 380], t + 0.3, { dur: 0.6 });
+      prevMock = main[0].mock; t += 2.8;
+    }
+    UCJ.check(T, Jb, main[0].id, t + 0.3);
     main.slice(1).forEach((it) => {
       t += it.mock ? 1.2 : 1.0; walk.push([it.id, t]);
       UCJ.active(T, Jb, it.id, t - 0.1, t + (it.mock ? 2.6 : 0.8));

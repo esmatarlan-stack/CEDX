@@ -915,3 +915,15 @@ img.uc-tile { object-position: left center !important; }
 .sc-iam { position: absolute; left: 14px; right: 14px; top: 50%; translate: 0 -50%; z-index: 2; --pw: auto; width: auto; text-align: center; border-radius: 16px; }
 .sc-iam .ucp-pad { padding: 22px 18px 18px; }
 .sc-iam h2 { font: 800 18px/1.3 var(--font); margin: 6px 0 0; color: #111; }
+/* Agent One chat widget as an Architect channel mockup */
+.sc-achat { right: 40px; left: auto; top: 90px; width: 380px; background: #fff; border-radius: 18px; overflow: hidden; box-shadow: 0 24px 60px rgba(0,0,0,.4); font-family: var(--ui); }
+.sc-achat .hd { display: flex; gap: 10px; align-items: center; padding: 14px 16px; background: var(--brand); color: var(--brand-ink); }
+.sc-achat .hd .av { width: 34px; height: 34px; border-radius: 50%; background: #fff; display: flex; align-items: center; justify-content: center; overflow: hidden; flex: 0 0 34px; }
+.sc-achat .hd .av img { max-width: 24px; max-height: 24px; } .sc-achat .hd .av .uc-logotext { font-size: 9px; }
+.sc-achat .hd b { display: block; font-size: 15px; } .sc-achat .hd small { font-size: 11.5px; opacity: .85; }
+.sc-achat .bd { padding: 16px; background: #f5f6f8; min-height: 200px; }
+.sc-achat .msg { background: #fff; border-radius: 4px 16px 16px 16px; padding: 11px 13px; font-size: 13.5px; line-height: 1.4; color: #222; box-shadow: 0 1px 3px rgba(0,0,0,.08); max-width: 90%; }
+.sc-achat .qr { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
+.sc-achat .qr span { border: 1.5px solid var(--brand); color: var(--brand); border-radius: 999px; padding: 7px 11px; font: 600 12px/1 var(--ui); background: #fff; }
+.sc-achat .ft { display: flex; justify-content: space-between; align-items: center; padding: 12px 16px; border-top: 1px solid #eee; color: #999; font-size: 13px; }
+.sc-achat .ft i { font-style: normal; color: var(--brand); }
