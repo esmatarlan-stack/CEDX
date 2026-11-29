@@ -125,7 +125,7 @@
     if (!(w.UC && w.UC.duration > 0)) { const n = d.querySelector('#uc-ui .note.err p'); throw new Error(n ? n.textContent : 'the design did not start'); }
     w.UC.pause();
     // no pointer / tap ring in a still image (only inside this hidden frame)
-    const hide = d.createElement('style'); hide.textContent = '#uc-cursor, #uc-tap { visibility: hidden !important; }'; d.head.appendChild(hide);
+    const hide = d.createElement('style'); hide.textContent = '#uc-cursor, #uc-tap { display: none !important; visibility: hidden !important; opacity: 0 !important; }'; d.head.appendChild(hide);
     // wait for the site screenshot, logo and product photos (same assets the PNG download waits for)
     status(T.assets, 0.2);
     const t0 = Date.now();
