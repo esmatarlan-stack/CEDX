@@ -1,0 +1,263 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Use Case Creator · Thumbnail</title>
+<style>
+  html, body { margin: 0; min-height: 100%; background: #111113; color: #eee; font: 15px/1.45 Inter, system-ui, -apple-system, Segoe UI, sans-serif; }
+  main { max-width: 1100px; margin: 0 auto; padding: 28px 20px 40px; }
+  h1 { font-size: 18px; font-weight: 600; margin: 0 0 4px; }
+  .sub { color: #9a9aa2; margin: 0 0 18px; font-size: 14px; }
+  .box { position: relative; border-radius: 18px; background: #1b1b1e; min-height: 300px; display: flex; align-items: center; justify-content: center; overflow: hidden; }
+  .box img { display: block; width: 100%; height: auto; }
+  .st { color: #b9b9c2; padding: 40px; text-align: center; }
+  .bar { height: 4px; width: 260px; background: #2a2a2e; border-radius: 4px; margin: 14px auto 0; overflow: hidden; }
+  .bar b { display: block; height: 100%; width: 4%; background: #8c7bff; transition: width .3s; }
+  .row { display: flex; gap: 10px; margin-top: 16px; flex-wrap: wrap; }
+  .row a, .row button { appearance: none; border: 0; border-radius: 999px; padding: 10px 18px; font: 600 14px Inter, system-ui, sans-serif; cursor: pointer; text-decoration: none; }
+  .dl { background: #fff; color: #111; }
+  .sec { background: #26262a; color: #eee; }
+  .err { color: #ff9b9b; }
+  /* the use case renders here, invisible, at its real size */
+  #src { position: fixed; left: 0; top: 0; width: 1400px; height: 900px; border: 0; opacity: 0; pointer-events: none; z-index: -1; }
+</style>
+</head>
+<body>
+<main>
+  <h1 id="h"></h1>
+  <p class="sub" id="sub"></p>
+  <div class="box" id="box"><div class="st"><span id="st"></span><div class="bar"><b id="pb"></b></div></div></div>
+  <div class="row" id="row" hidden>
+    <a class="dl" id="dl" href="#" download="thumbnail.png"></a>
+    <a class="sec" id="open" href="#" target="_blank" rel="noopener"></a>
+    <button class="sec" id="again"></button>
+  </div>
+</main>
+<iframe id="src" title="use case" aria-hidden="true"></iframe>
+<script>
+/* Thumbnail for a Use Case Creator design.
+ * Open with exactly the same parameters as play.html:   thumb.html?type=…&brand=…&site=…
+ * The use case is drawn by play.html in a hidden frame, its key frame (the same frame as the PNG download) is captured,
+ * and placed into the standard Insider One use case thumbnail: dark background, phone with the brand header,
+ * and the use case output in the card where the message bubble sits.
+ * play.html, uc.js and uc-export.js are used as they are; nothing in them changes.                              */
+(function () {
+  const TR = /^tr/i.test(navigator.language || '');
+  const T = TR ? {
+    h: 'Use case thumbnail', sub: 'Tasarımın son karesi thumbnail çerçevesine yerleştiriliyor.',
+    loading: 'Tasarım yükleniyor…', assets: 'Görseller bekleniyor…', capture: 'Kare yakalanıyor…', compose: 'Thumbnail hazırlanıyor…',
+    dl: 'PNG indir', open: 'Tasarımı aç', again: 'Yeniden oluştur', fail: 'Thumbnail oluşturulamadı: ', ready: 'Hazır. 2904 × 1792 px PNG.',
+    noType: 'Linkte type= yok. Use Case Creator\'ın verdiği Design linkini kullan, sadece play.html yerine thumb.html yaz.',
+  } : {
+    h: 'Use case thumbnail', sub: 'The last frame of the design is placed into the thumbnail frame.',
+    loading: 'Loading the design…', assets: 'Waiting for images…', capture: 'Capturing the frame…', compose: 'Building the thumbnail…',
+    dl: 'Download PNG', open: 'Open the design', again: 'Rebuild', fail: 'The thumbnail could not be created: ', ready: 'Ready. 2904 × 1792 px PNG.',
+    noType: 'The link has no type=. Use the Design link from Use Case Creator and write thumb.html instead of play.html.',
+  };
+  const $ = (id) => document.getElementById(id);
+  $('h').textContent = T.h; $('sub').textContent = T.sub;
+  $('dl').textContent = T.dl; $('open').textContent = T.open; $('again').textContent = T.again;
+  const status = (txt, p) => { $('st').textContent = txt; if (p != null) $('pb').style.width = Math.round(p * 100) + '%'; };
+  const fail = (e) => { $('box').innerHTML = '<div class="st err"></div>'; $('box').firstChild.textContent = T.fail + String((e && e.message) || e); $('row').hidden = false; $('dl').style.display = 'none'; };
+
+  const query = location.search + location.hash;
+  const playUrl = 'play.html' + query;
+  $('open').href = playUrl;
+  $('again').onclick = () => location.reload();
+
+  // ---------- small helpers ----------
+  const param = (k) => { const m = new RegExp('[?&#]' + k + '=([^&#]*)').exec(query); if (!m) return ''; try { return decodeURIComponent(m[1].replace(/\+/g, ' ')); } catch (e) { return m[1].replace(/\+/g, ' '); } };
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const slug = (s) => (s || 'use-case').toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '').replace(/ı/g, 'i').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'use-case';
+  const blobImg = (blob) => new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = URL.createObjectURL(blob); });
+  // Logo for the phone header: fetched as a blob so the canvas stays exportable (same proxy as uc-export.js).
+  async function safeImage(url) {
+    if (!url) return null;
+    if (/^data:|^blob:/.test(url)) { try { return await blobImg(await (await fetch(url)).blob()); } catch (e) { return null; } }
+    for (const u of [url, 'https://wsrv.nl/?url=' + encodeURIComponent(url)]) {
+      try { const r = await fetch(u, { mode: 'cors', credentials: 'omit' }); if (!r.ok) continue; const b = await r.blob(); if (!b.size || !/^image\//.test(b.type)) continue; return await blobImg(b); } catch (e) {}
+    }
+    return null;
+  }
+
+  // ---------- the frame to show ----------
+  // at=<seconds> in the link wins. Otherwise: the moment the most of the use case's own content is fully on screen
+  // (popup open, message sheet up, whole journey drawn), not the last frame, which may already be closed.
+  function heroTime(w, d, stage, D) {
+    const at = parseFloat(String(param('at')).replace(',', '.'));
+    if (isFinite(at)) return Math.max(0, Math.min(D, at));
+    w.UC.seek(0);
+    const cands = [...stage.querySelectorAll('[data-uc-hidden]')].filter((el) => !el.closest('.uc-site'));
+    if (!cands.length) return Math.max(0, D - 0.3);
+    const sb = stage.getBoundingClientRect();
+    const shown = (el) => {
+      for (let e = el; e && e !== stage; e = e.parentElement) {
+        if (e.hasAttribute('data-uc-hidden')) return false;
+        const cs = w.getComputedStyle(e); if (cs.display === 'none' || cs.visibility === 'hidden' || +cs.opacity < 0.95) return false;
+      }
+      return true;
+    };
+    const score = () => cands.reduce((s, el) => {
+      if (!shown(el)) return s; const r = el.getBoundingClientRect();
+      const x = Math.max(0, Math.min(r.right, sb.right) - Math.max(r.left, sb.left)), y = Math.max(0, Math.min(r.bottom, sb.bottom) - Math.max(r.top, sb.top));
+      return s + x * y;
+    }, 0);
+    const pts = [];
+    for (let t = 0; t <= D + 1e-6; t += 0.2) { w.UC.seek(Math.min(t, D)); pts.push([Math.min(t, D), score()]); }
+    const max = Math.max(...pts.map((p) => p[1]));
+    if (!max) return Math.max(0, D - 0.3);
+    // first moment it reaches its fullest, then a short settle while it stays full
+    let i = pts.findIndex((p) => p[1] >= max * 0.98), j = i;
+    while (j + 1 < pts.length && pts[j + 1][1] >= max * 0.98 && pts[j + 1][0] - pts[i][0] < 0.8) j++;
+    return pts[j][0];
+  }
+
+  // ---------- 1. render the use case and capture its key frame ----------
+  async function capture() {
+    if (!param('type') && !param('c')) throw new Error(T.noType);
+    status(T.loading, 0.05);
+    const fr = $('src');
+    await new Promise((res) => { fr.onload = res; fr.src = playUrl; });
+    const w = fr.contentWindow, d = fr.contentDocument;
+    // wait until the scene started
+    for (let i = 0; i < 100 && !(w.UC && w.UC.duration > 0 && d.getElementById('uc-stage')); i++) await sleep(100);
+    if (!(w.UC && w.UC.duration > 0)) { const n = d.querySelector('#uc-ui .note.err p'); throw new Error(n ? n.textContent : 'the design did not start'); }
+    w.UC.pause();
+    // no pointer / tap ring in a still image (only inside this hidden frame)
+    const hide = d.createElement('style'); hide.textContent = '#uc-cursor, #uc-tap { visibility: hidden !important; }'; d.head.appendChild(hide);
+    // wait for the site screenshot, logo and product photos (same assets the PNG download waits for)
+    status(T.assets, 0.2);
+    const t0 = Date.now();
+    while (Date.now() - t0 < 30000) {
+      const imgs = [...d.querySelectorAll('#uc-stage img')].filter((i) => i.getAttribute('src'));
+      const busy = d.querySelector('.uc-site-msg') || imgs.some((i) => !i.complete);
+      const unset = [...d.querySelectorAll('#uc-stage img[data-uc-logo], #uc-stage img[data-uc-product]')].some((i) => !i.getAttribute('src') && !i.classList.contains('uc-noimg') && i.style.display !== 'none');
+      if (!busy && !unset && Date.now() - t0 > 1500) break;
+      status(T.assets, 0.2 + 0.4 * Math.min(1, (Date.now() - t0) / 30000));
+      await sleep(400);
+    }
+    await sleep(600);
+    status(T.capture, 0.65);
+    if (!w.UCExport) await new Promise((res, rej) => { const s = d.createElement('script'); s.src = 'uc-export.js'; s.onload = res; s.onerror = () => rej(new Error('uc-export.js could not be loaded')); d.head.appendChild(s); });
+    const stage = d.getElementById('uc-stage'), ds = d.documentElement.dataset;
+    const W = parseFloat(stage.style.width) || 1280, H = parseFloat(stage.style.height) || 720;
+    const surface = ds.surface === 'mobile' ? 'mobile' : 'web', D = w.UC.duration;
+    const res = await w.UCExport.run('png', {
+      stage, W, H, surface, duration: D, seek: (t) => w.UC.seek(t),
+      keyTime: heroTime(w, d, stage, D),
+      onProgress: (p) => status(T.capture, 0.65 + 0.2 * p), cancelled: () => false,
+    });
+    if (!res || !res.blob) throw new Error('no frame');
+    const logoEl = d.querySelector('#uc-stage img[data-uc-logo]');
+    const logoSrc = logoEl && logoEl.naturalWidth > 0 ? (logoEl.currentSrc || logoEl.src) : '';
+    return { shot: await blobImg(res.blob), W, H, surface, logoSrc };
+  }
+
+  // ---------- 2. draw the thumbnail (1452 × 896 layout, exported at 2×) ----------
+  function rr(ctx, x, y, w, h, r) {
+    const R = typeof r === 'number' ? [r, r, r, r] : r;
+    ctx.beginPath(); ctx.moveTo(x + R[0], y);
+    ctx.lineTo(x + w - R[1], y); ctx.quadraticCurveTo(x + w, y, x + w, y + R[1]);
+    ctx.lineTo(x + w, y + h - R[2]); ctx.quadraticCurveTo(x + w, y + h, x + w - R[2], y + h);
+    ctx.lineTo(x + R[3], y + h); ctx.quadraticCurveTo(x, y + h, x, y + h - R[3]);
+    ctx.lineTo(x, y + R[0]); ctx.quadraticCurveTo(x, y, x + R[0], y); ctx.closePath();
+  }
+  async function compose(cap) {
+    status(T.compose, 0.9);
+    try { await document.fonts.load('600 16px Inter'); } catch (e) {}
+    const S = 2, CW = 1452, CH = 896;
+    const cv = document.createElement('canvas'); cv.width = CW * S; cv.height = CH * S;
+    const ctx = cv.getContext('2d'); ctx.scale(S, S);
+    const brand = param('brand') || '';
+    const BG = '#18181B';
+
+    // frame with rounded corners
+    rr(ctx, 0, 0, CW, CH, 44); ctx.save(); ctx.clip();
+    let g = ctx.createLinearGradient(0, 0, 0, CH);
+    g.addColorStop(0, '#261A28'); g.addColorStop(0.42, '#1E1A22'); g.addColorStop(0.78, BG); g.addColorStop(1, BG);
+    ctx.fillStyle = g; ctx.fillRect(0, 0, CW, CH);
+    // soft background circles
+    ctx.fillStyle = 'rgba(255,255,255,0.022)';
+    ctx.beginPath(); ctx.arc(1055, 445, 222, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.arc(560, 700, 390, 0, Math.PI * 2); ctx.fill();
+
+    // phone
+    const PX = 453, PW = 613, PY = 100, PH = 900;
+    ctx.fillStyle = '#323234'; rr(ctx, PX, PY, PW, PH, [118, 118, 0, 0]); ctx.fill();
+    const SX = PX + 8, SY = PY + 8, SW = PW - 16;
+    ctx.save(); rr(ctx, SX, SY, SW, PH, [110, 110, 0, 0]); ctx.clip();
+    ctx.fillStyle = '#222222'; ctx.fillRect(SX, SY, SW, 194);
+    g = ctx.createLinearGradient(0, SY + 194, 0, 700); g.addColorStop(0, '#444344'); g.addColorStop(1, '#2a292b');
+    ctx.fillStyle = g; ctx.fillRect(SX, SY + 194, SW, PH);
+    ctx.restore();
+    // header: back arrow, logo, brand name
+    ctx.strokeStyle = '#f2f2f2'; ctx.lineWidth = 3.6; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    ctx.beginPath(); ctx.moveTo(509, 200); ctx.lineTo(495, 214); ctx.lineTo(509, 228); ctx.stroke();
+    const LX = 765, LY = 216, LR = 30;
+    ctx.fillStyle = '#1a1a1a'; ctx.beginPath(); ctx.arc(LX, LY, LR, 0, Math.PI * 2); ctx.fill();
+    const logo = await safeImage(cap.logoSrc);
+    if (logo) {
+      ctx.save(); ctx.beginPath(); ctx.arc(LX, LY, LR, 0, Math.PI * 2); ctx.clip();
+      ctx.fillStyle = '#ffffff'; ctx.fillRect(LX - LR, LY - LR, LR * 2, LR * 2);
+      const k = Math.min((LR * 1.5) / logo.naturalWidth, (LR * 1.5) / logo.naturalHeight);
+      const lw = logo.naturalWidth * k, lh = logo.naturalHeight * k;
+      ctx.drawImage(logo, LX - lw / 2, LY - lh / 2, lw, lh); ctx.restore();
+    } else if (brand) {
+      ctx.fillStyle = '#f4f4f4'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      let fs = 26; ctx.font = `${fs}px Georgia, 'Times New Roman', serif`;
+      const word = brand.length <= 6 ? brand : brand.split(/\s+/).map((x) => x[0]).join('').slice(0, 3).toUpperCase();
+      while (ctx.measureText(word).width > LR * 1.7 && fs > 12) { fs--; ctx.font = `${fs}px Georgia, 'Times New Roman', serif`; }
+      ctx.fillText(word, LX, LY + 1);
+    }
+    if (brand) {
+      ctx.font = '500 16px Inter, system-ui, sans-serif'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#ededed';
+      let name = brand; while (ctx.measureText(name).width > 260 && name.length > 3) name = name.slice(0, -2);
+      if (name !== brand) name += '…';
+      const tw = ctx.measureText(name).width, x0 = LX - (tw + 16) / 2;
+      ctx.fillText(name, x0, 268);
+      ctx.strokeStyle = '#d8d8d8'; ctx.lineWidth = 1.6;
+      ctx.beginPath(); ctx.moveTo(x0 + tw + 10, 262); ctx.lineTo(x0 + tw + 15, 267); ctx.lineTo(x0 + tw + 10, 272); ctx.stroke();
+    }
+
+    const fade = (from, to) => { const f = ctx.createLinearGradient(0, from, 0, to); f.addColorStop(0, 'rgba(24,24,27,0)'); f.addColorStop(1, 'rgba(24,24,27,1)'); ctx.fillStyle = f; ctx.fillRect(0, from, CW, CH - from); };
+
+    // the use case output, where the message bubble sits
+    const shot = cap.shot, mobile = cap.surface === 'mobile';
+    let cw, ch, cx, cy;
+    // mobile outputs are shown whole (their message often sits at the bottom of the screen)
+    if (mobile) { ch = 560; cw = ch * cap.W / cap.H; if (cw > 340) { cw = 340; ch = cw * cap.H / cap.W; } cx = 520 - cw / 2; cy = 290; }
+    else { cw = 680; ch = cw * cap.H / cap.W; if (ch > 430) { ch = 430; cw = ch * cap.W / cap.H; } cx = Math.max(150, 640 - cw / 2 - 25); cy = 330; }
+    fade(560, 770);
+    ctx.save();
+    ctx.shadowColor = 'rgba(0,0,0,0.5)'; ctx.shadowBlur = 50; ctx.shadowOffsetY = 18;
+    ctx.fillStyle = '#3a3739'; rr(ctx, cx, cy, cw, ch, 22); ctx.fill();
+    ctx.restore();
+    ctx.save(); rr(ctx, cx, cy, cw, ch, 22); ctx.clip();
+    ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(shot, cx, cy, cw, ch);
+    ctx.restore();
+    ctx.strokeStyle = 'rgba(255,255,255,0.10)'; ctx.lineWidth = 1.2; rr(ctx, cx + 0.5, cy + 0.5, cw - 1, ch - 1, 22); ctx.stroke();
+    ctx.restore();
+    return cv;
+  }
+
+  // ---------- 3. show + download ----------
+  (async () => {
+    try {
+      const cap = await capture();
+      const cv = await compose(cap);
+      const blob = await new Promise((r) => cv.toBlob(r, 'image/png'));
+      const url = URL.createObjectURL(blob);
+      const img = new Image(); img.src = url; img.alt = 'thumbnail';
+      $('box').innerHTML = ''; $('box').appendChild(img); $('box').style.background = 'transparent';
+      const name = slug((param('brand') ? param('brand') + ' ' : '') + (param('type') || '') + ' thumbnail') + '.png';
+      $('dl').href = url; $('dl').download = name;
+      $('sub').textContent = T.ready; $('row').hidden = false;
+      document.documentElement.dataset.ready = '1';
+    } catch (e) { fail(e); document.documentElement.dataset.ready = 'error'; }
+  })();
+})();
+</script>
+</body>
+</html>
