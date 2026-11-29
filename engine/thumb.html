@@ -175,10 +175,10 @@
     ctx.drawImage(bg, 0, 0, CW, CH);
     // output card, centred, as large as fits with a margin; mobile screens are shown whole
     const u = CW / 1452, mobile = cap.surface === 'mobile';
-    const maxW = (mobile ? 420 : 1120) * u, maxH = (mobile ? 760 : 700) * u;
+    const maxW = (mobile ? 420 : 1120) * u, maxH = (mobile ? 580 : 700) * u;
     let cw = maxW, ch = cw * cap.H / cap.W;
     if (ch > maxH) { ch = maxH; cw = ch * cap.W / cap.H; }
-    const cx = (CW - cw) / 2, cy = (CH - ch) / 2, r = (mobile ? 34 : 24) * u;
+    const cx = (CW - cw) / 2, cy = mobile ? 44 * u : Math.max(40 * u, (CH - ch) / 2 - 24 * u), r = (mobile ? 34 : 24) * u;
     ctx.save();
     ctx.shadowColor = 'rgba(0,0,0,0.55)'; ctx.shadowBlur = 60 * u; ctx.shadowOffsetY = 22 * u;
     ctx.fillStyle = '#2a282b'; rr(ctx, cx, cy, cw, ch, r); ctx.fill();
@@ -188,6 +188,18 @@
     ctx.drawImage(cap.shot, cx, cy, cw, ch);
     ctx.restore();
     ctx.strokeStyle = 'rgba(255,255,255,0.10)'; ctx.lineWidth = 1.5 * u; rr(ctx, cx + 0.75, cy + 0.75, cw - 1.5, ch - 1.5, r); ctx.stroke();
+    // soft dark blur at the bottom (as in the SMS thumbnail): the lower part blurs a little and fades into the background
+    const F0 = 600 * u, F1 = CH;
+    const blur = document.createElement('canvas'); blur.width = CW; blur.height = CH;
+    const b = blur.getContext('2d');
+    b.filter = `blur(${7 * u}px)`; b.drawImage(cv, 0, 0); b.filter = 'none';
+    b.globalCompositeOperation = 'destination-in';
+    let m = b.createLinearGradient(0, F0 - 60 * u, 0, F1); m.addColorStop(0, 'rgba(0,0,0,0)'); m.addColorStop(0.5, 'rgba(0,0,0,0.9)'); m.addColorStop(1, 'rgba(0,0,0,1)');
+    b.fillStyle = m; b.fillRect(0, 0, CW, CH);
+    ctx.save(); ctx.globalCompositeOperation = 'source-atop'; ctx.drawImage(blur, 0, 0);
+    m = ctx.createLinearGradient(0, F0, 0, F1); m.addColorStop(0, 'rgba(24,24,27,0)'); m.addColorStop(0.55, 'rgba(24,24,27,0.72)'); m.addColorStop(1, 'rgba(24,24,27,0.96)');
+    ctx.fillStyle = m; ctx.fillRect(0, F0, CW, F1 - F0);
+    ctx.restore();
     return cv;
   }
 
