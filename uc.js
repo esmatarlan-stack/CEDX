@@ -268,8 +268,8 @@
     try { navigator.clipboard.writeText(txt).catch(fallback); } catch (e) { fallback(); }
   }
   function note(kind, msg, copy) {
+    if (!ui) { pending.push([kind, msg, copy]); return; }   // shown once the bar exists (errors thrown before the page starts)
     if (seenMsg.has(kind + msg)) return; seenMsg.add(kind + msg);
-    if (!ui) { pending.push([kind, msg, copy]); return; }
     const n = document.createElement('div'); n.className = 'note ' + kind;
     const p = document.createElement('p'); p.textContent = msg; p.title = msg;
     const b = document.createElement('button'); b.textContent = T_.copy;
@@ -338,7 +338,9 @@
       const m = `https://s.wordpress.com/mshots/v1/${encodeURIComponent(url)}?w=1280&h=720`;
       for (let i = 0; i < 8; i++) { try { await loadImg(img, m + '&r=' + i); if (img.naturalWidth >= 600) { msg.remove(); return; } } catch (e) { break; } await new Promise((r) => setTimeout(r, 3000)); }
     }
-    img.style.display = 'none'; msg.textContent = T_.siteFail;
+    img.style.display = 'none'; msg.remove();
+    el.classList.add('uc-nosite'); el.innerHTML = `<div class="nb"><span class="lg"></span><i></i><i></i><i></i><i></i></div><div class="nh"></div><div class="ng"><i></i><i></i><i></i><i></i></div>`;
+    el.querySelector('.lg').textContent = window.UC_BRANDNAME || url.replace(/^https?:\/\/(www\.)?/, '').split('/')[0];
     note('warn', T_.siteFail, 'The screenshot service could not capture ' + url + '. Suggest another page of the same site (e.g. a category page); if that also fails, ask me for a screenshot.');
   }
   // Logos. Square icons (avatars, notification icons, launcher) come from the site's own app/fav icon via
@@ -396,10 +398,11 @@
       // Render the page in a real browser (prerender), scroll it so lazy images load, and tag every visible photo
       // (current <img> source or CSS background) so it can be read back, even on sites built with JS.
       const SCAN = "(()=>{window.scrollTo(0,document.body.scrollHeight/2);setTimeout(()=>window.scrollTo(0,0),400);document.querySelectorAll('img').forEach(i=>{const u=i.currentSrc||i.src||i.getAttribute('data-src')||i.getAttribute('data-lazy-src');if(u&&!/^data:/.test(u))i.setAttribute('data-ucimg',u)});document.querySelectorAll('div,a,section,li,span,figure,picture').forEach(e=>{const b=getComputedStyle(e).backgroundImage;const m=b&&b.match(/url\\([\"']?([^\"')]+)/);if(m&&e.getBoundingClientRect().width>140&&!/^data:/.test(m[1]))e.setAttribute('data-ucimg',m[1])})})()";
+      const LIGHT = `url=${enc(url)}&meta=false&data.src.selectorAll=${sel}&data.src.attr=src&data.alt.selectorAll=${sel}&data.alt.attr=alt`;
       const d = await mlJSON(`url=${enc(url)}&meta=true&prerender=true&waitForTimeout=2500&scripts=${enc(SCAN)}&data.src.selectorAll=${sel}&data.src.attr=src&data.alt.selectorAll=${sel}&data.alt.attr=alt`
         + `&data.tagged.selectorAll=${enc('[data-ucimg]')}&data.tagged.attr=data-ucimg`
         + `&data.any.selectorAll=img&data.any.attr=src&data.lazy.selectorAll=${enc('img[data-src]')}&data.lazy.attr=data-src`
-        + `&data.srcset.selectorAll=${enc('img[srcset],source[srcset]')}&data.srcset.attr=srcset&data.bg.selectorAll=${enc('[style*="background-image"]')}&data.bg.attr=style`);
+        + `&data.srcset.selectorAll=${enc('img[srcset],source[srcset]')}&data.srcset.attr=srcset&data.bg.selectorAll=${enc('[style*="background-image"]')}&data.bg.attr=style`).catch(() => mlJSON(LIGHT));
       // pass 1: product images with alt text (names)
       const src = d.src || [], alt = d.alt || [], seen = new Set(), cands = [];
       const aligned = src.length === alt.length;   // if the service dropped values, names would be shifted: use photos only
@@ -438,16 +441,18 @@
     const pimgs = [...document.querySelectorAll('img[data-uc-product]')].filter((img) => !img.dataset.ucMounted && (img.dataset.ucMounted = '1'));
     if (pimgs.length) pendingAssets.push((async () => {
       const groups = new Map();
-      pimgs.forEach((img) => { const from = (img.closest('[data-uc-products]') || {}).dataset?.ucProducts || (site && site.dataset.site); if (from) { const u = absUrl(from); if (!groups.has(u)) groups.set(u, []); groups.get(u).push(img); } });
+      pimgs.forEach((img) => { const from = (img.closest('[data-uc-products]') || {}).dataset?.ucProducts || (site && site.dataset.site); if (!from && !(window.UC_IMAGES && window.UC_IMAGES.length)) { img.classList.add('uc-noimg'); return; } if (from || window.UC_IMAGES) { const u = from ? absUrl(from) : '__images'; if (!groups.has(u)) groups.set(u, []); groups.get(u).push(img); } });
       let missing = 0;
       for (const [u, list] of groups) {
-        let prods = []; if (window.UC_IMAGES && window.UC_IMAGES.length) prods = window.UC_IMAGES.map((src) => ({ src, name: '' })); else { try { prods = await productsOf(u); } catch (e) {} }
+        let prods = []; if (window.UC_IMAGES && window.UC_IMAGES.length) prods = window.UC_IMAGES.map((src, i) => ({ src, name: (window.UC_PNAMES || [])[i] || '' })); else { try { prods = await productsOf(u); } catch (e) {} }
         await Promise.all(list.map(async (img) => {
           const p = prods[+img.dataset.ucProduct || 0]; if (!p) { missing++; img.classList.add('uc-noimg'); return; }
+          if (/^data:image\/svg/.test(p.src)) img.classList.add('uc-tile');
           try { await loadImg(img, p.src); } catch (e) { missing++; img.classList.add('uc-noimg'); }
           if (p.name) document.querySelectorAll(`[data-uc-pname="${img.dataset.ucProduct}"]`).forEach((n) => { n.textContent = p.name; });
         }));
       }
+      if (missing && missing >= pimgs.length) document.documentElement.classList.add('uc-noproducts');
       if (missing && missing >= pimgs.length) note('warn', T_.prodFail, 'Some product photos could not be taken from the page. Point the product cards at a category page of the site with data-uc-products="https://…", or ask me for a screenshot.');
     })());
   }
@@ -579,7 +584,7 @@
     get duration() { return current ? current.duration : 0; },
     play() { setPlaying(true); }, pause() { setPlaying(false); },
     export: (kind) => doExport(kind || 'gif'),
-    version: '7',
+    version: '9',
     ease, clamp, lerp,
   };
 })();
@@ -647,7 +652,10 @@
     const surface = forceSurface || (cfg.surface === 'mobile' ? 'mobile' : cfg.surface === 'web' ? 'web' : (root.dataset.surface === 'mobile' ? 'mobile' : 'web'));
     root.dataset.surface = surface;
     if (cfg.lang) root.lang = cfg.lang;
-    const site = cfg.site || '';
+    // Demo brand Posh: retail-type industries use the real Posh store, all others get an industry demo store
+    const RETAILISH = /clothing|fashion|footwear|shoe|department|retail|ecommerce|marketplace|electronic|jewel|accessor|beauty|cosmetic|furniture|homedecor|apparel/;
+    const isPosh = /posh/i.test(String((cfg.brand && (cfg.brand.domain || cfg.brand.name)) || ''));
+    const site = cfg.site || (isPosh && cfg.industry && RETAILISH.test(String(cfg.industry).toLowerCase().replace(/[^a-z]/g, '')) ? 'https://poshstreet.shop/' : '');
     let domain = (cfg.brand && cfg.brand.domain) || '';
     try { domain = domain || new URL(site).hostname.replace(/^www\./, ''); } catch (e) {}
     const name = (cfg.brand && cfg.brand.name) || (domain.split('.')[0] || 'Brand').replace(/^./, (c) => c.toUpperCase());
@@ -661,14 +669,261 @@
     scr.innerHTML = '';
     if (cfg.products) scr.dataset.ucProducts = cfg.products;
     if (surface === 'mobile') scr.append(h(STATUS));
-    scr.append(h(`<div class="uc-site" data-site="${esc(site)}"></div>`));
+    const TR_ = /^tr/i.test(cfg.lang || '');
+    if (site) scr.append(h(`<div class="uc-site" data-site="${esc(site)}"></div>`));
+    else if (demoIndustry(cfg.industry || [name, cfg.title, cfg.sub].filter(Boolean).join(' '))) scr.append(h(demoStore(demoIndustry(cfg.industry || [name, cfg.title, cfg.sub].filter(Boolean).join(' ')), cfg, name, domain, TR_)));
+    else scr.append(h(`<div class="uc-nosite"><div class="nb"><span class="lg">${esc(name)}</span><i></i><i></i><i></i><i></i></div><div class="nh"></div><div class="ng"><i></i><i></i><i></i><i></i></div></div>`));
+    window.UC_BRANDNAME = name; window.UC_DOMAIN = domain;
     const L = /^tr/i.test(cfg.lang || root.lang || '') ? TXT.tr : TXT.en;
-    const pick = (key, sub, ...args) => { const v = cfg[key]; if (v != null && v !== '') return v; const d = L[sub][key]; return typeof d === 'function' ? d(...args) : d; };
-    return { scr, surface, mobile: surface === 'mobile', domain, name, L, pick, customer: cfg.customer || (L === TXT.tr ? 'Ayşe' : 'Emma'),
+    const noOffer = /^(none|no|-|0)?$/i.test(String(cfg.coupon == null ? 'x' : cfg.coupon).trim()) && cfg.coupon != null || String(cfg.discount) === '0';
+    const NO = noOfferText(L === TXT.tr);
+    const pick = (key, sub, ...args) => { const v = cfg[key]; if (v != null && v !== '') return v; if (noOffer && NO[key]) return NO[key]; const d = L[sub][key]; return typeof d === 'function' ? d(...args) : d; };
+    return { scr, surface, mobile: surface === 'mobile', domain, name, L, pick, noOffer, NO, customer: cfg.customer || (L === TXT.tr ? 'Ayşe' : 'Emma'),
       coupon: cfg.coupon || (name.replace(/[^A-Za-z0-9]/g, '').toUpperCase().slice(0, 8) + '10'), discount: cfg.discount || (L === TXT.tr ? '%10' : '10%') };
   }
-  const logo = (domain, cls = '') => `<img data-uc-logo="${esc(domain)}" alt="" class="${cls}">`;
-  const bold = (t) => esc(t).replace(/\*([^*]+)\*/g, '<b>$1</b>');
+  // ---------- Industry demo stores (for the demo brand, e.g. Posh, when the use case is not fashion) ----------
+  // Free-to-use stock photos (Pexels / Pixabay licences) or drawn cards; every scene takes its "products" from here.
+  const PX = (id, w = 800) => `https://images.pexels.com/photos/${id}/pexels-photo-${id}.jpeg?auto=compress&cs=tinysrgb&w=${w}`;
+  const cardSvg = (a, b, label, tier) => 'data:image/svg+xml;utf8,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="600" height="600" viewBox="0 0 600 600"><rect width="600" height="600" fill="#f3f4f7"/><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${a}"/><stop offset="1" stop-color="${b}"/></linearGradient></defs><g transform="rotate(-8 300 300)"><rect x="90" y="170" width="420" height="265" rx="26" fill="url(#g)"/><rect x="128" y="250" width="64" height="48" rx="8" fill="#e8c76a"/><text x="128" y="215" font-family="Arial" font-weight="700" font-size="28" fill="#fff">${label}</text><text x="128" y="395" font-family="Arial" font-size="22" letter-spacing="4" fill="rgba(255,255,255,.85)">•••• 4021</text><text x="470" y="395" text-anchor="end" font-family="Arial" font-weight="700" font-size="22" fill="#fff">${tier}</text></g></svg>`);
+  // Drawn tiles for industries whose "products" are plans, policies, tickets, courses…: brand-neutral, no photo needed.
+  const xs = (t) => String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  const tile = (c1, c2, icon, big, small, dark) => (big = xs(big), small = xs(small), 'data:image/svg+xml;utf8,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="600" height="600" viewBox="0 0 600 600"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${c1}"/><stop offset="1" stop-color="${c2}"/></linearGradient></defs><rect width="600" height="600" fill="url(#g)"/><circle cx="500" cy="110" r="190" fill="rgba(255,255,255,.10)"/><circle cx="80" cy="560" r="160" fill="rgba(255,255,255,.08)"/><text x="58" y="270" font-size="112" font-family="Apple Color Emoji,Segoe UI Emoji,Noto Color Emoji,sans-serif">${icon}</text><text x="60" y="380" font-family="Arial,Helvetica,sans-serif" font-weight="800" font-size="${big.length > 9 ? 56 : 72}" fill="${dark ? '#1b1b1f' : '#fff'}">${big}</text><text x="62" y="430" font-family="Arial,Helvetica,sans-serif" font-size="30" fill="${dark ? 'rgba(0,0,0,.6)' : 'rgba(255,255,255,.88)'}">${small}</text></svg>`));
+  const T2 = (en, tr) => ({ en, tr: tr || en });
+  const DRAWN = {
+    insurance: { nav: T2(['Car', 'Home', 'Health', 'Travel', 'Claims'], ['Kasko', 'Konut', 'Sağlık', 'Seyahat', 'Hasar']), emoji: '🛡️',
+      hero: T2(['Cover that fits your life', 'Get a quote in 2 minutes, change any time.', 'Get a quote'], ['Hayatına uygun güvence', '2 dakikada teklif al, istediğin zaman değiştir.', 'Teklif al']), row: T2('Popular plans', 'Popüler poliçeler'),
+      items: [[['#1f4e9c', '#3d7be0', '🚗', 'Car', 'Full cover'], T2('Car Insurance', 'Kasko')], [['#0f7b6c', '#2fbfa6', '🏠', 'Home', 'Fire & theft'], T2('Home Insurance', 'Konut Sigortası')], [['#a3263d', '#e05570', '❤️', 'Health', 'Family plan'], T2('Health Insurance', 'Sağlık Sigortası')],
+        [['#5b3cc4', '#8f72f0', '✈️', 'Travel', 'Worldwide'], T2('Travel Insurance', 'Seyahat Sigortası')], [['#9a6a12', '#e0a93b', '🐶', 'Pet', 'Vet cover'], T2('Pet Insurance', 'Evcil Hayvan Sigortası')], [['#36454f', '#6b7d8a', '📱', 'Device', 'Screen & theft'], T2('Device Insurance', 'Cihaz Sigortası')]],
+      vocab: T2({ add: 'Get a quote', added: '✓ Quote ready', toast: 'Your quote is ready', landCta: 'Get my quote', landDone: '✓ Quote ready', cta: 'Get a quote', cardCta: 'Get a quote', landText: 'Your personalised price is one step away.' },
+        { add: 'Teklif al', added: '✓ Teklif hazır', toast: 'Teklifin hazır', landCta: 'Teklifimi al', landDone: '✓ Teklif hazır', cta: 'Teklif al', cardCta: 'Teklif al', landText: 'Sana özel fiyatın bir adım uzakta.' }) },
+    telco: { nav: T2(['Mobile', 'Home Internet', 'TV', 'Devices', 'Offers'], ['Mobil', 'Ev İnterneti', 'TV', 'Cihazlar', 'Kampanyalar']), emoji: '📶',
+      hero: T2(['More data, same price', '5G plans with unlimited calls.', 'See plans'], ['Aynı fiyata daha fazla internet', 'Sınırsız konuşmalı 5G tarifeler.', 'Tarifeleri gör']), row: T2('Plans for you', 'Sana uygun tarifeler'),
+      items: [[['#5b2bd1', '#8d63ff', '📶', '20 GB', '5G · Unlimited calls'], T2('Smart 20', 'Akıllı 20')], [['#c2185b', '#f0508e', '🚀', '50 GB', '5G · Unlimited calls'], T2('Smart 50', 'Akıllı 50')], [['#0b6e99', '#24a8d8', '♾️', 'Unlimited', '5G · Family sharing'], T2('Unlimited', 'Sınırsız')],
+        [['#1d1d27', '#4a4a5e', '🏠', '1000 Mbps', 'Fibre home internet'], T2('Fibre 1000', 'Fiber 1000')], [['#0f7b4b', '#2fbf7a', '🌍', '10 GB', 'Roaming pack'], T2('Travel Pack', 'Yurt Dışı Paketi')], [['#a85a00', '#f0961f', '📺', '120+', 'TV channels'], T2('TV Plus', 'TV Plus')]],
+      vocab: T2({ add: 'Choose plan', added: '✓ Chosen', toast: 'Plan added to your basket', landCta: 'Switch to this plan', landDone: '✓ Plan selected', cta: 'See plans', cardCta: 'Choose plan', landText: 'Keep your number, switch in minutes.' },
+        { add: 'Tarifeyi seç', added: '✓ Seçildi', toast: 'Tarife sepetine eklendi', landCta: 'Bu tarifeye geç', landDone: '✓ Tarife seçildi', cta: 'Tarifeleri gör', cardCta: 'Tarifeyi seç', landText: 'Numaranı koru, dakikalar içinde geç.' }) },
+    giftcards: { nav: T2(['Birthday', 'Thank you', 'Holidays', 'Business', 'Balance'], ['Doğum günü', 'Teşekkür', 'Bayram & Yılbaşı', 'Kurumsal', 'Bakiye sorgula']), emoji: '🎁',
+      hero: T2(['The gift they really want', 'Send a digital gift card in seconds.', 'Send a gift card'], ['Gerçekten istedikleri hediye', 'Saniyeler içinde dijital hediye kartı gönder.', 'Hediye kartı gönder']), row: T2('Gift cards', 'Hediye kartları'),
+      items: [[['#e0476b', '#ff8fa3', '🎂', '€25', 'Happy birthday'], T2('Birthday Card', 'Doğum Günü Kartı')], [['#1f6f5c', '#3cbf9c', '🙏', '€50', 'Thank you'], T2('Thank You Card', 'Teşekkür Kartı')], [['#b02a2a', '#e86b4a', '🎄', '€100', 'Season’s greetings'], T2('Holiday Card', 'Yılbaşı Kartı')],
+        [['#2d2d6b', '#5a5ad6', '💼', '€200', 'For your team'], T2('Business Card', 'Kurumsal Kart')], [['#8a5a00', '#e0b040', '✨', '€75', 'Just because'], T2('Surprise Card', 'Sürpriz Kart')], [['#3a3a3a', '#7a7a7a', '🎓', '€40', 'Congrats, grad!'], T2('Graduation Card', 'Mezuniyet Kartı')]],
+      vocab: T2({ add: 'Send', added: '✓ Sent', toast: 'Gift card sent', landCta: 'Send this card', landDone: '✓ Gift card sent', cta: 'Send a gift card', cardCta: 'Send', landText: 'Delivered by email or SMS, instantly.' },
+        { add: 'Gönder', added: '✓ Gönderildi', toast: 'Hediye kartı gönderildi', landCta: 'Bu kartı gönder', landDone: '✓ Hediye kartı gönderildi', cta: 'Hediye kartı gönder', cardCta: 'Gönder', landText: 'E-posta ya da SMS ile anında teslim.' }) },
+    betting: { nav: T2(['Football', 'Basketball', 'Tennis', 'Live', 'Promotions'], ['Futbol', 'Basketbol', 'Tenis', 'Canlı', 'Promosyonlar']), emoji: '⚽',
+      hero: T2(['Match day is here', 'Boosted odds on tonight’s games.', 'See matches'], ['Maç günü geldi', 'Bu akşamın maçlarında yükseltilmiş oranlar.', 'Maçları gör']), row: T2('Top matches', 'Öne çıkan maçlar'),
+      items: [[['#0f5132', '#1f8a55', '⚽', 'Lions v Eagles', '1.85 · 3.40 · 4.10'], T2('Lions vs Eagles', 'Lions - Eagles')], [['#7a2e00', '#d4561c', '🏀', 'Comets v Bulls', '1.62 · — · 2.30'], T2('Comets vs Bulls', 'Comets - Bulls')], [['#1d3b8b', '#3f6fe0', '🎾', 'Rossi v Kane', '2.05 · — · 1.75'], T2('Rossi vs Kane', 'Rossi - Kane')],
+        [['#4b1d6b', '#8a3fd6', '⚡', 'Live 67′', 'Wolves 1 - 1 Sharks'], T2('Live now', 'Canlı')], [['#00585c', '#14a3a8', '🚀', 'Boost 3.50', 'was 2.80'], T2('Odds boost', 'Oran artırımı')], [['#3a3a3a', '#6e6e6e', '🏆', 'Cup final', 'Outright winner'], T2('Cup final', 'Kupa finali')]],
+      vocab: T2({ add: 'Add to slip', added: '✓ Added', toast: 'Added to your bet slip', landCta: 'Add to bet slip', landDone: '✓ Added to slip', cta: 'See matches', cardCta: 'Add to slip', landText: 'Boosted odds end at kick-off. Please play responsibly.' },
+        { add: 'Kupona ekle', added: '✓ Eklendi', toast: 'Kuponuna eklendi', landCta: 'Kupona ekle', landDone: '✓ Kupona eklendi', cta: 'Maçları gör', cardCta: 'Kupona ekle', landText: 'Yükseltilmiş oranlar maç başında biter. Lütfen sorumlu oyna.' }) },
+    lottery: { nav: T2(['Lotto', 'Scratch cards', 'Results', 'Syndicates', 'My tickets'], ['Loto', 'Kazı kazan', 'Sonuçlar', 'Ortak oyna', 'Biletlerim']), emoji: '🎟️',
+      hero: T2(['This week’s jackpot', 'Pick your numbers before Saturday’s draw.', 'Play now'], ['Bu haftanın büyük ikramiyesi', 'Cumartesi çekilişinden önce numaralarını seç.', 'Hemen oyna']), row: T2('Games', 'Oyunlar'),
+      items: [[['#0b3c8c', '#2f6fe0', '🎱', 'Lotto', 'Draw: Saturday'], T2('Lotto', 'Loto')], [['#8a1c7c', '#d64fbe', '✨', 'Scratch', 'Instant win'], T2('Scratch card', 'Kazı kazan')], [['#a85a00', '#f0a31f', '💰', 'Jackpot', 'Rolls over again'], T2('Jackpot', 'Büyük ikramiye')],
+        [['#0f6b5c', '#2fbf9c', '👥', 'Syndicate', 'Play together'], T2('Syndicate', 'Ortak bilet')], [['#3a2a7a', '#6a52d6', '🍀', 'Lucky 5', 'Daily draw'], T2('Lucky 5', 'Şanslı 5')], [['#5a5a5a', '#8a8a8a', '📋', 'Results', 'Last draw'], T2('Results', 'Sonuçlar')]],
+      vocab: T2({ add: 'Play', added: '✓ Ticket ready', toast: 'Ticket added to your basket', landCta: 'Play now', landDone: '✓ Ticket ready', cta: 'Play now', cardCta: 'Play', landText: 'Draw closes Saturday 19:00. Please play responsibly.' },
+        { add: 'Oyna', added: '✓ Bilet hazır', toast: 'Bilet sepetine eklendi', landCta: 'Hemen oyna', landDone: '✓ Bilet hazır', cta: 'Hemen oyna', cardCta: 'Oyna', landText: 'Çekiliş cumartesi 19:00’da kapanır. Lütfen sorumlu oyna.' }) },
+    gaming: { nav: T2(['Store', 'New', 'Top sellers', 'Free to play', 'Library'], ['Mağaza', 'Yeni', 'Çok satanlar', 'Ücretsiz', 'Kütüphane']), emoji: '🎮',
+      hero: T2(['Season 5 is live', 'New maps, new rewards, double XP weekend.', 'Play now'], ['5. sezon başladı', 'Yeni haritalar, yeni ödüller, çift XP hafta sonu.', 'Hemen oyna']), row: T2('Trending games', 'Trend oyunlar'),
+      items: [[['#1a1446', '#5a3fd6', '🚀', 'Star Drift', 'Space racing'], T2('Star Drift')], [['#3d0f0f', '#c0392b', '🐉', 'Ember Saga', 'Fantasy RPG'], T2('Ember Saga')], [['#0b3d2e', '#1f9e6e', '🏰', 'Kingdom Rise', 'Strategy'], T2('Kingdom Rise')],
+        [['#1d1d27', '#555570', '🧟', 'Night Shift', 'Survival'], T2('Night Shift')], [['#5a2a00', '#e07a1f', '🏎️', 'Turbo Lap', 'Racing'], T2('Turbo Lap')], [['#14396b', '#2f8ae0', '🧩', 'Block Party', 'Puzzle'], T2('Block Party')]],
+      vocab: T2({ add: 'Get', added: '✓ In library', toast: 'Added to your library', landCta: 'Claim reward', landDone: '✓ Reward claimed', cta: 'Play now', cardCta: 'Get', landText: 'Your season rewards are waiting.' },
+        { add: 'Al', added: '✓ Kütüphanede', toast: 'Kütüphanene eklendi', landCta: 'Ödülü al', landDone: '✓ Ödül alındı', cta: 'Hemen oyna', cardCta: 'Al', landText: 'Sezon ödüllerin seni bekliyor.' }) },
+    education: { nav: T2(['Courses', 'Certificates', 'Degrees', 'For teams', 'My learning'], ['Kurslar', 'Sertifikalar', 'Programlar', 'Kurumsal', 'Öğrenmelerim']), emoji: '🎓',
+      hero: T2(['Learn the skills that move you forward', 'Courses from industry experts, at your pace.', 'Explore courses'], ['Seni ileri taşıyacak becerileri öğren', 'Uzmanlardan, kendi hızında kurslar.', 'Kursları keşfet']), row: T2('Popular courses', 'Popüler kurslar'),
+      items: [[['#14396b', '#2f7be0', '📊', 'Data Science', '12 weeks · Beginner'], T2('Data Science 101', 'Veri Bilimine Giriş')], [['#5a1f6b', '#a24fd6', '🎨', 'UX Design', '8 weeks · All levels'], T2('UX Design', 'UX Tasarım')], [['#0f6b4b', '#2fbf7a', '💻', 'Python', '6 weeks · Beginner'], T2('Python Basics', 'Python Temelleri')],
+        [['#8a3a00', '#e0761f', '📈', 'Marketing', '4 weeks · Pro'], T2('Digital Marketing', 'Dijital Pazarlama')], [['#3a3a3a', '#6e6e6e', '🗣️', 'English', 'B2 · Speaking'], T2('Business English', 'İş İngilizcesi')], [['#00585c', '#14a3a8', '🤖', 'AI Basics', '3 weeks · Intro'], T2('AI for Everyone', 'Herkes için Yapay Zeka')]],
+      vocab: T2({ add: 'Enrol', added: '✓ Enrolled', toast: 'You’re enrolled', landCta: 'Continue learning', landDone: '✓ Lesson unlocked', cta: 'Explore courses', cardCta: 'Enrol', landText: 'Pick up right where you left off.' },
+        { add: 'Kaydol', added: '✓ Kaydoldun', toast: 'Kursa kaydoldun', landCta: 'Öğrenmeye devam et', landDone: '✓ Ders açıldı', cta: 'Kursları keşfet', cardCta: 'Kaydol', landText: 'Kaldığın yerden devam et.' }) },
+    jobs: { nav: T2(['Find jobs', 'Companies', 'Salaries', 'CV builder', 'Saved'], ['İş ara', 'Şirketler', 'Maaşlar', 'CV oluştur', 'Kaydedilenler']), emoji: '💼',
+      hero: T2(['Your next role is here', '12,000+ open positions, updated daily.', 'Search jobs'], ['Sıradaki işin burada', '12.000+ açık pozisyon, her gün güncel.', 'İş ara']), row: T2('Jobs for you', 'Sana uygun ilanlar'),
+      items: [[['#14396b', '#2f7be0', '🧑‍💻', 'Frontend Dev', 'Remote · Full-time'], T2('Frontend Developer', 'Frontend Geliştirici')], [['#5a1f6b', '#a24fd6', '🎨', 'Product Designer', 'Hybrid · Full-time'], T2('Product Designer', 'Ürün Tasarımcısı')], [['#0f6b4b', '#2fbf7a', '📈', 'Growth Lead', 'On-site · Senior'], T2('Growth Lead', 'Büyüme Lideri')],
+        [['#8a3a00', '#e0761f', '🛠️', 'Field Engineer', 'Full-time'], T2('Field Engineer', 'Saha Mühendisi')], [['#3a3a3a', '#6e6e6e', '📊', 'Data Analyst', 'Remote · Mid'], T2('Data Analyst', 'Veri Analisti')], [['#00585c', '#14a3a8', '🤝', 'Account Manager', 'Hybrid'], T2('Account Manager', 'Müşteri Yöneticisi')]],
+      vocab: T2({ add: 'Apply', added: '✓ Applied', toast: 'Application sent', landCta: 'Apply in 1 click', landDone: '✓ Application sent', cta: 'Search jobs', cardCta: 'Apply', landText: 'Your profile matches 92% of the requirements.' },
+        { add: 'Başvur', added: '✓ Başvuruldu', toast: 'Başvurun gönderildi', landCta: 'Tek tıkla başvur', landDone: '✓ Başvuru gönderildi', cta: 'İş ara', cardCta: 'Başvur', landText: 'Profilin aranan niteliklerin çoğuyla eşleşiyor.' }) },
+    health: { nav: T2(['Doctors', 'Check-ups', 'Online visit', 'Pharmacy', 'My results'], ['Doktorlar', 'Check-up', 'Online görüşme', 'Eczane', 'Sonuçlarım']), emoji: '🩺',
+      hero: T2(['Care that fits your day', 'Book a doctor or a check-up in minutes.', 'Book now'], ['Gününe uyan sağlık hizmeti', 'Dakikalar içinde doktor ya da check-up randevusu al.', 'Randevu al']), row: T2('Popular services', 'Popüler hizmetler'),
+      items: [[['#0b6e99', '#24a8d8', '🩺', 'Check-up', 'Full body'], T2('Annual Check-up', 'Yıllık Check-up')], [['#0f7b6c', '#2fbfa6', '💬', 'Online visit', 'Today, 15 min'], T2('Online Consultation', 'Online Görüşme')], [['#a3263d', '#e05570', '❤️', 'Cardiology', 'Specialist'], T2('Cardiology', 'Kardiyoloji')],
+        [['#5b3cc4', '#8f72f0', '🦷', 'Dental', 'Cleaning & care'], T2('Dental Care', 'Diş Bakımı')], [['#9a6a12', '#e0a93b', '👁️', 'Eye exam', 'Same week'], T2('Eye Exam', 'Göz Muayenesi')], [['#36454f', '#6b7d8a', '🧪', 'Lab tests', 'Results online'], T2('Lab Tests', 'Laboratuvar')]],
+      vocab: T2({ add: 'Book', added: '✓ Booked', toast: 'Appointment booked', landCta: 'Book appointment', landDone: '✓ Appointment booked', cta: 'Book now', cardCta: 'Book', landText: 'Next available slot: tomorrow 10:30.' },
+        { add: 'Randevu al', added: '✓ Alındı', toast: 'Randevun oluşturuldu', landCta: 'Randevu al', landDone: '✓ Randevu oluşturuldu', cta: 'Randevu al', cardCta: 'Randevu al', landText: 'En yakın uygun saat: yarın 10:30.' }) },
+    nonprofit: { nav: T2(['Our causes', 'Donate', 'Volunteer', 'Stories', 'About'], ['Projelerimiz', 'Bağış yap', 'Gönüllü ol', 'Hikayeler', 'Hakkımızda']), emoji: '🤝',
+      hero: T2(['Every gift changes a story', 'Your donation goes straight to the field.', 'Donate now'], ['Her bağış bir hikayeyi değiştirir', 'Bağışın doğrudan sahaya ulaşır.', 'Bağış yap']), row: T2('Causes you can support', 'Destekleyebileceğin projeler'),
+      items: [[['#0f6b4b', '#2fbf7a', '🌳', 'Plant trees', '72% funded'], T2('Reforest 10k', 'Ağaçlandırma')], [['#0b6e99', '#24a8d8', '💧', 'Clean water', '58% funded'], T2('Clean Water', 'Temiz Su')], [['#a85a00', '#f0961f', '📚', 'School kits', '81% funded'], T2('Books for All', 'Herkese Kitap')],
+        [['#a3263d', '#e05570', '🍲', 'Hot meals', '64% funded'], T2('Warm Meals', 'Sıcak Yemek')], [['#5b3cc4', '#8f72f0', '🐾', 'Animal care', '45% funded'], T2('Shelter Care', 'Barınak Desteği')], [['#36454f', '#6b7d8a', '🏠', 'Emergency', 'Urgent'], T2('Emergency Fund', 'Acil Yardım')]],
+      vocab: T2({ add: 'Donate', added: '✓ Thank you', toast: 'Thank you for your gift', landCta: 'Donate now', landDone: '✓ Thank you!', cta: 'Donate now', cardCta: 'Donate', landText: '€10 feeds a family for a day.' },
+        { add: 'Bağış yap', added: '✓ Teşekkürler', toast: 'Bağışın için teşekkürler', landCta: 'Hemen bağış yap', landDone: '✓ Teşekkürler!', cta: 'Bağış yap', cardCta: 'Bağış yap', landText: '100 TL bir ailenin bir günlük yemeği.' }) },
+    corporate: { nav: T2(['Products', 'Solutions', 'Pricing', 'Resources', 'Contact sales'], ['Ürünler', 'Çözümler', 'Fiyatlar', 'Kaynaklar', 'Satışla görüş']), emoji: '🏢',
+      hero: T2(['Run your business on one platform', 'Trusted by 2,000+ teams worldwide.', 'Book a demo'], ['İşini tek platformda yönet', 'Dünyada 2.000+ ekip kullanıyor.', 'Demo talep et']), row: T2('Solutions', 'Çözümler'),
+      items: [[['#14396b', '#2f7be0', '📊', 'Analytics', 'Real-time reports'], T2('Analytics Suite', 'Analitik')], [['#5a1f6b', '#a24fd6', '🤖', 'Automation', 'Workflows'], T2('Automation', 'Otomasyon')], [['#0f6b4b', '#2fbf7a', '🔐', 'Security', 'SSO & audit'], T2('Security', 'Güvenlik')],
+        [['#8a3a00', '#e0761f', '☁️', 'Cloud', '99.99% uptime'], T2('Cloud', 'Bulut')], [['#3a3a3a', '#6e6e6e', '🧩', 'Integrations', '300+ apps'], T2('Integrations', 'Entegrasyonlar')], [['#00585c', '#14a3a8', '🎧', 'Support', '24/7 experts'], T2('Premium Support', 'Premium Destek')]],
+      vocab: T2({ add: 'Learn more', added: '✓ Requested', toast: 'Our team will reach out', landCta: 'Book a demo', landDone: '✓ Demo booked', cta: 'Book a demo', cardCta: 'Learn more', landText: 'A 20-minute walkthrough tailored to your team.' },
+        { add: 'İncele', added: '✓ Talep alındı', toast: 'Ekibimiz seninle iletişime geçecek', landCta: 'Demo talep et', landDone: '✓ Demo planlandı', cta: 'Demo talep et', cardCta: 'İncele', landText: 'Ekibine özel 20 dakikalık tanıtım.' }) },
+    comparison: { nav: T2(['Insurance', 'Loans', 'Credit cards', 'Energy', 'Broadband'], ['Sigorta', 'Krediler', 'Kredi kartları', 'Enerji', 'İnternet']), emoji: '⚖️',
+      hero: T2(['Compare and save in minutes', '50+ providers side by side.', 'Start comparing'], ['Dakikalar içinde karşılaştır, tasarruf et', '50+ sağlayıcı yan yana.', 'Karşılaştırmaya başla']), row: T2('Best deals today', 'Bugünün en iyi teklifleri'),
+      items: [[['#1f4e9c', '#3d7be0', '🚗', 'from €19/mo', 'Car insurance · ★4.8'], T2('Car Insurance', 'Kasko')], [['#0f7b4b', '#2fbf7a', '💸', '4.9% APR', 'Personal loan · ★4.7'], T2('Personal Loan', 'İhtiyaç Kredisi')], [['#5b2bd1', '#8d63ff', '💳', '0% fee', 'Credit card · ★4.6'], T2('Credit Card', 'Kredi Kartı')],
+        [['#a85a00', '#f0961f', '⚡', '-18%', 'Energy tariff · ★4.5'], T2('Energy', 'Enerji')], [['#0b6e99', '#24a8d8', '🌐', '500 Mbps', 'Broadband · ★4.6'], T2('Broadband', 'İnternet')], [['#36454f', '#6b7d8a', '🏠', 'from €9/mo', 'Home insurance · ★4.7'], T2('Home Insurance', 'Konut Sigortası')]],
+      vocab: T2({ add: 'Compare', added: '✓ Added', toast: 'Added to comparison', landCta: 'See my best deal', landDone: '✓ Deal saved', cta: 'Start comparing', cardCta: 'Compare', landText: 'Prices updated today for your profile.' },
+        { add: 'Karşılaştır', added: '✓ Eklendi', toast: 'Karşılaştırmaya eklendi', landCta: 'En iyi teklifimi gör', landDone: '✓ Teklif kaydedildi', cta: 'Karşılaştırmaya başla', cardCta: 'Karşılaştır', landText: 'Fiyatlar bugün senin profiline göre güncellendi.' }) },
+    news: { nav: T2(['World', 'Business', 'Tech', 'Sport', 'Culture'], ['Dünya', 'Ekonomi', 'Teknoloji', 'Spor', 'Kültür']), emoji: '📰',
+      hero: T2(['The stories that matter today', 'Independent journalism, every morning.', 'Subscribe'], ['Bugün önemli olan haberler', 'Her sabah bağımsız gazetecilik.', 'Abone ol']), row: T2('Top stories', 'Öne çıkanlar'),
+      items: [[['#14396b', '#2f7be0', '🌍', 'World', 'Summit ends in deal'], T2('Climate summit ends in a deal', 'İklim zirvesi anlaşmayla bitti')], [['#0f6b4b', '#2fbf7a', '📈', 'Business', 'Markets close higher'], T2('Markets close higher', 'Piyasalar yükselişle kapandı')], [['#5a1f6b', '#a24fd6', '🤖', 'Tech', 'AI at work'], T2('How AI is changing work', 'Yapay zeka işi nasıl değiştiriyor')],
+        [['#8a3a00', '#e0761f', '⚽', 'Sport', 'Derby tonight'], T2('Derby preview', 'Derbi öncesi')], [['#3a3a3a', '#6e6e6e', '🎭', 'Culture', 'Festival guide'], T2('Festival guide', 'Festival rehberi')], [['#00585c', '#14a3a8', '🌦️', 'Weather', 'Weekend outlook'], T2('Weekend weather', 'Hafta sonu hava')]],
+      vocab: T2({ add: 'Read', added: '✓ Saved', toast: 'Saved to your reading list', landCta: 'Read the story', landDone: '✓ Saved for later', cta: 'Subscribe', cardCta: 'Read', landText: '3 free articles left this month.' },
+        { add: 'Oku', added: '✓ Kaydedildi', toast: 'Okuma listene eklendi', landCta: 'Haberi oku', landDone: '✓ Sonra okumak için kaydedildi', cta: 'Abone ol', cardCta: 'Oku', landText: 'Bu ay 3 ücretsiz haber hakkın kaldı.' }) },
+    tickets: { nav: T2(['Concerts', 'Theatre', 'Sports', 'Festivals', 'Cinema'], ['Konser', 'Tiyatro', 'Spor', 'Festival', 'Sinema']), emoji: '🎫',
+      hero: T2(['Live it in person', 'Tickets for 5,000+ events this season.', 'Find events'], ['Canlı yaşa', 'Bu sezon 5.000+ etkinliğe bilet.', 'Etkinlik bul']), row: T2('This weekend', 'Bu hafta sonu'),
+      items: [[['#4b1d6b', '#8a3fd6', '🎤', 'Live Concert', 'Sat · 21:00'], T2('Live Concert', 'Canlı Konser')], [['#7a2e00', '#d4561c', '🎭', 'Theatre', 'Fri · 20:00'], T2('Theatre Night', 'Tiyatro Gecesi')], [['#0f5132', '#1f8a55', '🏟️', 'Derby', 'Sun · 19:00'], T2('Derby Match', 'Derbi Maçı')],
+        [['#1d3b8b', '#3f6fe0', '🎪', 'Festival', '3-day pass'], T2('Summer Festival', 'Yaz Festivali')], [['#00585c', '#14a3a8', '🎬', 'Premiere', 'Thu · 20:30'], T2('Film Premiere', 'Film Galası')], [['#3a3a3a', '#6e6e6e', '😂', 'Stand-up', 'Sat · 22:00'], T2('Comedy Night', 'Stand-up Gecesi')]],
+      vocab: T2({ add: 'Get tickets', added: '✓ Reserved', toast: 'Tickets reserved', landCta: 'Get tickets', landDone: '✓ Tickets reserved', cta: 'Find events', cardCta: 'Get tickets', landText: 'Only a few seats left in your favourite section.' },
+        { add: 'Bilet al', added: '✓ Ayrıldı', toast: 'Biletlerin ayrıldı', landCta: 'Bilet al', landDone: '✓ Biletler ayrıldı', cta: 'Etkinlik bul', cardCta: 'Bilet al', landText: 'Sevdiğin bölümde son birkaç koltuk kaldı.' }) },
+    food: { nav: T2(['Restaurants', 'Offers', 'Groceries', 'Pickup', 'Orders'], ['Restoranlar', 'Kampanyalar', 'Market', 'Gel-al', 'Siparişlerim']), emoji: '🍕',
+      hero: T2(['Hungry? We’re on it', 'Your favourites delivered in 25 minutes.', 'Order now'], ['Acıktın mı? Hemen geliyor', 'Favorilerin 25 dakikada kapında.', 'Sipariş ver']), row: T2('Popular near you', 'Yakınındaki popülerler'),
+      items: [[['#b0331f', '#f0662e', '🍕', 'Pizza', '25–35 min'], T2('Margherita Pizza', 'Margherita Pizza')], [['#7a4a12', '#d48a2e', '🍔', 'Burger', '20–30 min'], T2('Classic Burger', 'Klasik Burger')], [['#0f6b4b', '#2fbf7a', '🥗', 'Salad', '15–25 min'], T2('Green Bowl', 'Yeşil Kase')],
+        [['#a3263d', '#e05570', '🍣', 'Sushi', '30–40 min'], T2('Sushi Set', 'Suşi Seti')], [['#8a5a00', '#e0b040', '🌯', 'Wrap', '15–20 min'], T2('Chicken Wrap', 'Tavuk Dürüm')], [['#5a3a2a', '#a06a4a', '☕', 'Coffee', '10–15 min'], T2('Coffee & Cake', 'Kahve & Tatlı')]],
+      vocab: T2({ add: 'Add', added: '✓ Added', toast: 'Added to your order', landCta: 'Order again', landDone: '✓ Order placed', cta: 'Order now', cardCta: 'Add', landText: 'Your favourite is open and ready to deliver.' },
+        { add: 'Ekle', added: '✓ Eklendi', toast: 'Siparişine eklendi', landCta: 'Tekrar sipariş ver', landDone: '✓ Sipariş verildi', cta: 'Sipariş ver', cardCta: 'Ekle', landText: 'Favori restoranın açık ve teslimata hazır.' }) },
+    automotive: { nav: T2(['Models', 'Electric', 'Offers', 'Test drive', 'Service'], ['Modeller', 'Elektrikli', 'Kampanyalar', 'Test sürüşü', 'Servis']), emoji: '🚗',
+      hero: T2(['Meet the new electric range', 'Up to 520 km on a single charge.', 'Book a test drive'], ['Yeni elektrikli seriyle tanış', 'Tek şarjla 520 km’ye kadar.', 'Test sürüşü planla']), row: T2('Models', 'Modeller'),
+      items: [[['#14396b', '#2f7be0', '🚙', 'SUV', 'Hybrid · 7 seats'], T2('Family SUV', 'Aile SUV')], [['#0f6b4b', '#2fbf7a', '🔋', 'EV', '520 km range'], T2('City EV', 'Şehir EV')], [['#7a1d1d', '#d0473b', '🏎️', 'Sport', '0–100 in 4.2 s'], T2('Sport Coupé', 'Spor Coupé')],
+        [['#3a3a3a', '#6e6e6e', '🚘', 'Sedan', 'Executive'], T2('Executive Sedan', 'Sedan')], [['#8a5a00', '#e0b040', '🛻', 'Pickup', '4x4'], T2('Adventure Pickup', 'Pickup')], [['#00585c', '#14a3a8', '🔧', 'Service', 'Book online'], T2('Service Plan', 'Bakım Paketi')]],
+      vocab: T2({ add: 'Configure', added: '✓ Saved', toast: 'Saved to your garage', landCta: 'Book a test drive', landDone: '✓ Test drive booked', cta: 'Book a test drive', cardCta: 'Configure', landText: 'Pick a dealer and a time that suits you.' },
+        { add: 'Yapılandır', added: '✓ Kaydedildi', toast: 'Garajına kaydedildi', landCta: 'Test sürüşü planla', landDone: '✓ Test sürüşü planlandı', cta: 'Test sürüşü planla', cardCta: 'Yapılandır', landText: 'Sana uygun bayi ve saati seç.' }) },
+    realestate: { nav: T2(['Buy', 'Rent', 'New projects', 'Commercial', 'Saved'], ['Satılık', 'Kiralık', 'Yeni projeler', 'İşyeri', 'Favoriler']), emoji: '🏡',
+      hero: T2(['Find a place to call home', '40,000+ listings, updated hourly.', 'Search homes'], ['Yuva diyebileceğin yeri bul', '40.000+ ilan, saatlik güncel.', 'İlan ara']), row: T2('New listings', 'Yeni ilanlar'),
+      items: [[['#14396b', '#2f7be0', '🏙️', '2+1 · 95 m²', 'City centre'], T2('City Apartment', 'Şehir Merkezi Daire')], [['#0f6b4b', '#2fbf7a', '🏡', '4+1 · 210 m²', 'Garden villa'], T2('Garden Villa', 'Bahçeli Villa')], [['#8a3a00', '#e0761f', '🏘️', '3+1 · 140 m²', 'New project'], T2('Family Home', 'Aile Evi')],
+        [['#3a3a3a', '#6e6e6e', '🏢', '1+1 · 60 m²', 'Studio'], T2('Studio Flat', 'Stüdyo Daire')], [['#00585c', '#14a3a8', '🌊', '3+1 · 160 m²', 'Sea view'], T2('Sea View Flat', 'Deniz Manzaralı')], [['#5a1f6b', '#a24fd6', '🏬', 'Shop · 80 m²', 'Commercial'], T2('Retail Unit', 'Dükkan')]],
+      vocab: T2({ add: 'View', added: '✓ Saved', toast: 'Saved to your favourites', landCta: 'Book a viewing', landDone: '✓ Viewing booked', cta: 'Search homes', cardCta: 'View', landText: 'New listings match your saved search.' },
+        { add: 'İncele', added: '✓ Kaydedildi', toast: 'Favorilerine eklendi', landCta: 'Görüntüleme randevusu al', landDone: '✓ Randevu alındı', cta: 'İlan ara', cardCta: 'İncele', landText: 'Kayıtlı aramana uyan yeni ilanlar var.' }) },
+    rental: { nav: T2(['Stays', 'Villas', 'Apartments', 'Long stays', 'Trips'], ['Konaklama', 'Villalar', 'Daireler', 'Uzun süreli', 'Seyahatlerim']), emoji: '🛏️',
+      hero: T2(['Stay somewhere special', 'Hand-picked homes, flexible cancellation.', 'Find a stay'], ['Özel bir yerde kal', 'Özenle seçilmiş evler, esnek iptal.', 'Konaklama bul']), row: T2('Stays you’ll love', 'Seveceğin konaklamalar'),
+      items: [[['#0b6e99', '#24a8d8', '🏖️', 'Beach villa', '★4.9 · 6 guests'], T2('Beach Villa', 'Plaj Villası')], [['#0f6b4b', '#2fbf7a', '🌲', 'Forest cabin', '★4.8 · 4 guests'], T2('Forest Cabin', 'Orman Evi')], [['#8a3a00', '#e0761f', '🏙️', 'City loft', '★4.7 · 2 guests'], T2('City Loft', 'Şehir Loft')],
+        [['#5a1f6b', '#a24fd6', '⛰️', 'Mountain chalet', '★4.9 · 8 guests'], T2('Mountain Chalet', 'Dağ Evi')], [['#3a3a3a', '#6e6e6e', '🏡', 'Garden house', '★4.6 · 5 guests'], T2('Garden House', 'Bahçeli Ev')], [['#00585c', '#14a3a8', '🌊', 'Sea apartment', '★4.8 · 3 guests'], T2('Sea Apartment', 'Deniz Kenarı Daire')]],
+      vocab: T2({ add: 'Reserve', added: '✓ Reserved', toast: 'Added to your trip', landCta: 'Reserve now', landDone: '✓ Reserved', cta: 'Find a stay', cardCta: 'Reserve', landText: 'Your dates are still available. Free cancellation.' },
+        { add: 'Rezerve et', added: '✓ Rezerve edildi', toast: 'Seyahatine eklendi', landCta: 'Hemen rezerve et', landDone: '✓ Rezerve edildi', cta: 'Konaklama bul', cardCta: 'Rezerve et', landText: 'Tarihlerin hâlâ müsait. Ücretsiz iptal.' }) },
+  };
+  const INDUSTRIES = {
+    travel: {
+      nav: { en: ['Flights', 'Hotels', 'Holidays', 'Miles', 'Check-in'], tr: ['Uçuşlar', 'Oteller', 'Tatiller', 'Mil Programı', 'Check-in'] },
+      hero: { en: ['Where to next?', 'Fares to 120+ destinations, flexible dates.', 'Search flights'], tr: ['Sıradaki rota neresi?', '120+ destinasyona esnek tarihli uçuşlar.', 'Uçuş ara'], img: PX(1456297, 1600) },
+      row: { en: 'Popular destinations', tr: 'Popüler destinasyonlar' },
+      items: [[PX(4059793), 'Paris'], [PX(12762773), 'Istanbul'], [PX(356966), 'Rome'], [PX(3319712), { en: 'Maldives', tr: 'Maldivler' }], [PX(3379736), { en: 'Island resorts', tr: 'Ada tatilleri' }], [PX(13246889), { en: 'Bosphorus tours', tr: 'Boğaz turları' }]],
+    },
+    banking: {
+      nav: { en: ['Cards', 'Loans', 'Savings', 'Investments', 'Insurance'], tr: ['Kartlar', 'Krediler', 'Birikim', 'Yatırım', 'Sigorta'] },
+      hero: { en: ['A card for every plan', 'Cashback, miles and zero annual fee options.', 'Compare cards'], tr: ['Her plana uygun bir kart', 'Nakit iade, mil ve aidatsız kart seçenekleri.', 'Kartları karşılaştır'] },
+      row: { en: 'Cards for you', tr: 'Sana uygun kartlar' },
+      items: [[cardSvg('#1d2b53', '#3c5aa6', 'BRAND', 'CLASSIC'), { en: 'Classic Card', tr: 'Classic Kart' }], [cardSvg('#8a6a1f', '#d8b25a', 'BRAND', 'GOLD'), { en: 'Gold Card', tr: 'Gold Kart' }],
+        [cardSvg('#0d6e6e', '#2fb3a8', 'BRAND', 'TRAVEL'), { en: 'Travel Card', tr: 'Travel Kart' }], [cardSvg('#2b2b2b', '#6b6b6b', 'BRAND', 'PLATINUM'), { en: 'Platinum Card', tr: 'Platinum Kart' }],
+        [cardSvg('#6a2c91', '#b05cd6', 'BRAND', 'STUDENT'), { en: 'Student Card', tr: 'Genç Kart' }], [cardSvg('#7a1d1d', '#d0473b', 'BRAND', 'BUSINESS'), { en: 'Business Card', tr: 'Ticari Kart' }]],
+    },
+    grocery: {
+      nav: { en: ['Fresh Produce', 'Bakery', 'Dairy', 'Snacks', 'Drinks'], tr: ['Meyve & Sebze', 'Fırın', 'Süt Ürünleri', 'Atıştırmalık', 'İçecek'] },
+      hero: { en: ['Fresh groceries in 30 minutes', 'Farm-fresh produce delivered to your door.', 'Shop now'], tr: ['30 dakikada taze market', 'Tarladan kapına taze ürünler.', 'Alışverişe başla'], img: 'https://cdn.pixabay.com/photo/2018/02/12/09/00/the-market-3147758_1280.jpg' },
+      row: { en: 'Fresh picks', tr: 'Taze seçimler' },
+      items: [['https://cdn.pixabay.com/photo/2016/07/02/22/42/berries-1493905_640.jpg', { en: 'Blueberries', tr: 'Yaban Mersini' }], ['https://cdn.pixabay.com/photo/2023/10/01/19/14/oranges-8287967__340.jpg', { en: 'Oranges', tr: 'Portakal' }],
+        ['https://cdn.pixabay.com/photo/2021/10/31/14/43/avocados-6757663__340.jpg', { en: 'Avocados', tr: 'Avokado' }], ['https://cdn.pixabay.com/photo/2018/08/08/16/17/potatoes-3592527__340.jpg', { en: 'Potatoes', tr: 'Patates' }],
+        ['https://cdn.pixabay.com/photo/2014/08/20/23/10/raspberries-422979__340.jpg', { en: 'Raspberries', tr: 'Ahududu' }], ['https://cdn.pixabay.com/photo/2016/05/16/22/47/onions-1397037__340.jpg', { en: 'Onions', tr: 'Soğan' }]],
+    },
+  };
+  const IND_VOCAB = {
+    travel: { en: { landCta: 'Book now', landDone: '✓ Selected', add: 'Book now', added: '✓ Selected', toast: 'Added to your trip', cardCta: 'Book now', cta: 'Book now', landText: 'Fares are moving fast. Complete your booking.' },
+      tr: { landCta: 'Hemen rezervasyon yap', landDone: '✓ Seçildi', add: 'Rezervasyon yap', added: '✓ Seçildi', toast: 'Seyahatine eklendi', cardCta: 'Rezervasyon yap', cta: 'Rezervasyon yap', landText: 'Fiyatlar hızla değişiyor, rezervasyonunu tamamla.' } },
+    banking: { en: { landCta: 'Apply now', landDone: '✓ Application started', add: 'Apply', added: '✓ Applied', toast: 'Application started', cardCta: 'Apply', cta: 'Apply now', landText: 'Pre-approved for you. Apply in 2 minutes.' },
+      tr: { landCta: 'Hemen başvur', landDone: '✓ Başvuru başladı', add: 'Başvur', added: '✓ Başvuruldu', toast: 'Başvurun başladı', cardCta: 'Başvur', cta: 'Hemen başvur', landText: 'Sana özel ön onaylı. 2 dakikada başvur.' } },
+  };
+  const TILE_TR = { 'Car': 'Kasko', 'Full cover': 'Tam kapsam', 'Home': 'Konut', 'Fire & theft': 'Yangın & hırsızlık', 'Health': 'Sağlık', 'Family plan': 'Aile planı', 'Travel': 'Seyahat',
+    'Worldwide': 'Tüm dünyada', 'Pet': 'Evcil hayvan', 'Vet cover': 'Veteriner güvencesi', 'Device': 'Cihaz', 'Screen & theft': 'Ekran & hırsızlık',
+    '5G · Unlimited calls': '5G · Sınırsız konuşma', 'Unlimited': 'Sınırsız', '5G · Family sharing': '5G · Aile paylaşımı', 'Fibre home internet': 'Fiber ev interneti',
+    'Roaming pack': 'Yurt dışı paketi', 'TV channels': 'TV kanalı', 'Happy birthday': 'İyi ki doğdun', 'Thank you': 'Teşekkürler', 'Season’s greetings': 'Mutlu yıllar',
+    'For your team': 'Ekibin için', 'Just because': 'Sebepsiz sürpriz', 'Congrats, grad!': 'Tebrikler mezun!', 'Live 67′': 'Canlı 67′', 'Boost 3.50': 'Artırım 3.50',
+    'was 2.80': 'önceki 2.80', 'Cup final': 'Kupa finali', 'Outright winner': 'Şampiyon tahmini', 'Lotto': 'Loto', 'Draw: Saturday': 'Çekiliş: Cumartesi', 'Scratch': 'Kazı kazan',
+    'Instant win': 'Anında kazan', 'Jackpot': 'İkramiye', 'Rolls over again': 'Yine devretti', 'Syndicate': 'Ortak bilet', 'Play together': 'Birlikte oyna', 'Lucky 5': 'Şanslı 5',
+    'Daily draw': 'Günlük çekiliş', 'Results': 'Sonuçlar', 'Last draw': 'Son çekiliş', 'Space racing': 'Uzay yarışı', 'Fantasy RPG': 'Fantastik RPG', 'Strategy': 'Strateji',
+    'Survival': 'Hayatta kalma', 'Racing': 'Yarış', 'Puzzle': 'Bulmaca', 'Data Science': 'Veri Bilimi', '12 weeks · Beginner': '12 hafta · Başlangıç', 'UX Design': 'UX Tasarım',
+    '8 weeks · All levels': '8 hafta · Her seviye', '6 weeks · Beginner': '6 hafta · Başlangıç', 'Marketing': 'Pazarlama', '4 weeks · Pro': '4 hafta · İleri', 'English': 'İngilizce',
+    'B2 · Speaking': 'B2 · Konuşma', 'AI Basics': 'Yapay Zeka', '3 weeks · Intro': '3 hafta · Giriş', 'Frontend Dev': 'Frontend', 'Remote · Full-time': 'Uzaktan · Tam zamanlı',
+    'Product Designer': 'Ürün Tasarımcısı', 'Hybrid · Full-time': 'Hibrit · Tam zamanlı', 'Growth Lead': 'Büyüme Lideri', 'On-site · Senior': 'Ofiste · Kıdemli',
+    'Field Engineer': 'Saha Mühendisi', 'Full-time': 'Tam zamanlı', 'Data Analyst': 'Veri Analisti', 'Remote · Mid': 'Uzaktan · Orta seviye', 'Account Manager': 'Müşteri Yöneticisi',
+    'Hybrid': 'Hibrit', 'Check-up': 'Check-up', 'Full body': 'Tüm vücut', 'Online visit': 'Online görüşme', 'Today, 15 min': 'Bugün, 15 dk', 'Cardiology': 'Kardiyoloji',
+    'Specialist': 'Uzman', 'Dental': 'Diş', 'Cleaning & care': 'Temizlik & bakım', 'Eye exam': 'Göz muayenesi', 'Same week': 'Aynı hafta', 'Lab tests': 'Tahliller',
+    'Results online': 'Sonuçlar online', 'Plant trees': 'Ağaç dik', '72% funded': '%72 tamamlandı', 'Clean water': 'Temiz su', '58% funded': '%58 tamamlandı',
+    'School kits': 'Okul setleri', '81% funded': '%81 tamamlandı', 'Hot meals': 'Sıcak yemek', '64% funded': '%64 tamamlandı', 'Animal care': 'Hayvan bakımı',
+    '45% funded': '%45 tamamlandı', 'Emergency': 'Acil yardım', 'Urgent': 'Acil', 'Analytics': 'Analitik', 'Real-time reports': 'Anlık raporlar', 'Automation': 'Otomasyon',
+    'Workflows': 'İş akışları', 'Security': 'Güvenlik', 'SSO & audit': 'SSO & denetim', 'Cloud': 'Bulut', '99.99% uptime': '%99,99 erişilebilirlik', 'Integrations': 'Entegrasyon',
+    '300+ apps': '300+ uygulama', 'Support': 'Destek', '24/7 experts': '7/24 uzman', 'from €19/mo': 'aylık €19’dan', 'Car insurance · ★4.8': 'Kasko · ★4.8',
+    'Personal loan · ★4.7': 'İhtiyaç kredisi · ★4.7', '0% fee': '%0 ücret', 'Credit card · ★4.6': 'Kredi kartı · ★4.6', 'Energy tariff · ★4.5': 'Enerji tarifesi · ★4.5',
+    'Broadband · ★4.6': 'İnternet · ★4.6', 'from €9/mo': 'aylık €9’dan', 'Home insurance · ★4.7': 'Konut sigortası · ★4.7', 'World': 'Dünya', 'Summit ends in deal': 'Zirve anlaşmayla bitti',
+    'Business': 'Ekonomi', 'Markets close higher': 'Piyasalar yükselişte', 'Tech': 'Teknoloji', 'AI at work': 'İşte yapay zeka', 'Sport': 'Spor', 'Derby tonight': 'Bu akşam derbi',
+    'Culture': 'Kültür', 'Festival guide': 'Festival rehberi', 'Weather': 'Hava durumu', 'Weekend outlook': 'Hafta sonu', 'Live Concert': 'Canlı Konser', 'Sat · 21:00': 'Cmt · 21:00',
+    'Theatre': 'Tiyatro', 'Fri · 20:00': 'Cum · 20:00', 'Derby': 'Derbi', 'Sun · 19:00': 'Paz · 19:00', 'Festival': 'Festival', '3-day pass': '3 günlük kombine', 'Premiere': 'Gala',
+    'Thu · 20:30': 'Per · 20:30', 'Stand-up': 'Stand-up', 'Sat · 22:00': 'Cmt · 22:00', 'Pizza': 'Pizza', '25–35 min': '25–35 dk', 'Burger': 'Burger', '20–30 min': '20–30 dk',
+    'Salad': 'Salata', '15–25 min': '15–25 dk', 'Sushi': 'Suşi', '30–40 min': '30–40 dk', 'Wrap': 'Dürüm', '15–20 min': '15–20 dk', 'Coffee': 'Kahve', '10–15 min': '10–15 dk',
+    'SUV': 'SUV', 'Hybrid · 7 seats': 'Hibrit · 7 koltuk', 'EV': 'Elektrikli', '520 km range': '520 km menzil', '0–100 in 4.2 s': '0–100: 4,2 sn', 'Sedan': 'Sedan',
+    'Executive': 'Makam', 'Pickup': 'Pickup', 'Service': 'Bakım', 'Book online': 'Online randevu', 'City centre': 'Şehir merkezi', 'Garden villa': 'Bahçeli villa',
+    'New project': 'Yeni proje', 'Studio': 'Stüdyo', 'Sea view': 'Deniz manzaralı', 'Shop · 80 m²': 'Dükkan · 80 m²', 'Commercial': 'Ticari', 'Beach villa': 'Plaj villası',
+    '★4.9 · 6 guests': '★4.9 · 6 kişi', 'Forest cabin': 'Orman evi', '★4.8 · 4 guests': '★4.8 · 4 kişi', 'City loft': 'Şehir loft', '★4.7 · 2 guests': '★4.7 · 2 kişi',
+    'Mountain chalet': 'Dağ evi', '★4.9 · 8 guests': '★4.9 · 8 kişi', 'Garden house': 'Bahçeli ev', '★4.6 · 5 guests': '★4.6 · 5 kişi', 'Sea apartment': 'Deniz kenarı daire',
+    '★4.8 · 3 guests': '★4.8 · 3 kişi', 'Lions v Eagles': 'Lions - Eagles', 'Comets v Bulls': 'Comets - Bulls', 'Rossi v Kane': 'Rossi - Kane' };
+  Object.keys(DRAWN).forEach((k) => {
+    const D = DRAWN[k];
+    const trT = (t) => { const u = t.slice(); u[3] = TILE_TR[u[3]] || u[3]; u[4] = TILE_TR[u[4]] || u[4]; return u; };
+    INDUSTRIES[k] = { nav: D.nav, hero: { en: D.hero.en, tr: D.hero.tr, emoji: D.emoji }, row: D.row, items: D.items.map(([t, n]) => [{ en: tile(...t), tr: tile(...trT(t)) }, n]) };
+    IND_VOCAB[k] = D.vocab;
+  });
+  const IND_ALIAS = { airline: 'travel', airlines: 'travel', hospitality: 'travel', tourism: 'travel', hotel: 'travel', hotels: 'travel', ota: 'travel',
+    bank: 'banking', finance: 'banking', financial: 'banking', fintech: 'banking', financialservices: 'banking', bfsi: 'banking',
+    supermarket: 'grocery', fmcg: 'grocery', retailgrocery: 'grocery', qcommerce: 'grocery',
+    // Use Case Library industry names
+    airlines: 'travel', onlinetravelagency: 'travel', onlinerentalbooking: 'rental', onlinerentalandbooking: 'rental', rentalbooking: 'rental',
+    bankingfinance: 'banking', bankingandfinance: 'banking', digitalbanking: 'banking', financialservices2: 'banking',
+    corporatebusiness: 'corporate', business: 'corporate', b2b: 'corporate', saas: 'corporate',
+    ebettinglottery: 'lottery', ebettingandlottery: 'lottery', ebetting: 'lottery', sportsbetting: 'betting', sportsbook: 'betting',
+    entertainmentticketing: 'tickets', entertainmentandticketing: 'tickets', ticketing: 'tickets', events: 'tickets', entertainment: 'tickets',
+    games: 'gaming', healthcare: 'health', pharmacy: 'health', jobsemployment: 'jobs', jobsandemployment: 'jobs', recruitment: 'jobs', employment: 'jobs',
+    mediaandpublishing: 'news', mediapublishing: 'news', newspublishing: 'news', media: 'news', publishing: 'news',
+    nonprofitorganization: 'nonprofit', nonprofit: 'nonprofit', charity: 'nonprofit', ngo: 'nonprofit',
+    onlineeducation: 'education', edtech: 'education', elearning: 'education',
+    realestateclassifieds: 'realestate', realestate: 'realestate', classifieds: 'realestate', property: 'realestate',
+    restaurantsanddelivery: 'food', restaurantsdelivery: 'food', restaurants: 'food', fooddelivery: 'food', delivery: 'food', qsr: 'food',
+    telecommunications: 'telco', telecom: 'telco', telco: 'telco', mobileoperator: 'telco',
+    supermarketsstores: 'grocery', supermarkets: 'grocery', grocery: 'grocery',
+    giftcards: 'giftcards', giftcard: 'giftcards', cars: 'automotive', auto: 'automotive', automotive: 'automotive' };
+  const IND_KEYWORDS = [[/hotel|resort|\bstays?\b|rental|booking|villa|airbnb|hostel/, 'rental'], [/airline|flight|travel|\btour|\bota\b/, 'travel'],
+    [/fintech|payment|wallet|\bbank|financ|credit|\bloans?\b|invest/, 'banking'], [/insur/, 'insurance'], [/telco|telecom|mobile operator|broadband|\bisp\b/, 'telco'],
+    [/\bbet(s|ting)?\b|casino|sportsbook/, 'betting'], [/lotter|\blotto\b/, 'lottery'], [/\bgam(e|es|ing)\b/, 'gaming'],
+    [/educat|e-?learning|\bcourses?\b|school|universit/, 'education'], [/\bjobs?\b|career|recruit|employ/, 'jobs'], [/health|pharma|clinic|hospital|wellness/, 'health'],
+    [/charit|non.?profit|\bngo\b|donat/, 'nonprofit'], [/\bb2b\b|saas|software|corporate/, 'corporate'], [/comparison|compare/, 'comparison'],
+    [/\bnews\b|media|publish|magazine/, 'news'], [/ticket|entertain|cinema|concert|theatre|theater/, 'tickets'], [/restaurant|food|delivery|\bqsr\b|\bcafe/, 'food'],
+    [/automotive|\bcars?\b|vehicle|motors?\b|dealership/, 'automotive'], [/real ?estate|propert|classified/, 'realestate'], [/gift ?cards?/, 'giftcards'],
+    [/grocer|supermarket|\bfmcg\b/, 'grocery']];
+  function demoIndustry(x) {
+    if (!x) return null; const raw = String(x).toLowerCase(), k = raw.replace(/[^a-z]/g, '');
+    const hit = INDUSTRIES[k] || INDUSTRIES[IND_ALIAS[k]]; if (hit) return hit;
+    const m = IND_KEYWORDS.find(([re]) => re.test(raw)); return m ? INDUSTRIES[m[1]] || null : null;
+  }
+  function demoStore(I, cfg, name, domain, tr) {
+    const L = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? v[tr ? 'tr' : 'en'] : v);
+    const items = I.items.map(([src0, n]) => { const src = L(src0); return [src.startsWith('data:') ? src.replace(/BRAND/g, encodeURIComponent(String(name).toUpperCase().slice(0, 12))) : src, L(n)]; });
+    window.UC_IMAGES = items.map((x) => x[0]); window.UC_PNAMES = items.map((x) => x[1]);
+    const key = Object.keys(INDUSTRIES).find((k) => INDUSTRIES[k] === I), V = IND_VOCAB[key] && IND_VOCAB[key][tr ? 'tr' : 'en'];
+    if (V) Object.keys(V).forEach((k) => { if (cfg[k] == null || cfg[k] === '') cfg[k] = V[k]; });
+    const hero = L(I.hero), lg = domain ? `<img data-uc-logo="${esc(domain)}" alt="" class="lgi">` : '';
+    return `<div class="uc-demo"><div class="nb">${lg}<span class="lg">${esc(name)}</span><nav>${L(I.nav).map((x) => `<span>${esc(x)}</span>`).join('')}</nav><span class="ic"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 5-6 8-6s6.5 2 8 6"/></svg><svg viewBox="0 0 24 24"><path d="M3 4h2l2.4 11h11L21 7H6.2"/><circle cx="9" cy="20" r="1.4"/><circle cx="18" cy="20" r="1.4"/></svg></span></div>
+      <div class="hero"${I.hero.img ? '' : ' data-plain'}>${I.hero.img ? `<img src="${esc(I.hero.img)}" alt="">` : ''}${I.hero.emoji ? `<span class="deco">${I.hero.emoji}</span>` : ''}<div class="tx"><h1>${esc(hero[0])}</h1><p>${esc(hero[1])}</p><b>${esc(hero[2])}</b></div></div>
+      <div class="row"><h3>${esc(L(I.row))}</h3><div class="grid">${items.slice(0, 4).map(([src, n]) => `<div class="it"><img src="${esc(src)}" alt=""><span>${esc(n)}</span></div>`).join('')}</div></div></div>`;
+  }
+  // texts without a coupon, used when coupon=NONE or discount=0
+  function noOfferText(tr) {
+    return tr ? { productText: 'Siparişini şimdi tamamla, favorilerin tükenmeden.', sheetTitle: 'Sepetin hazır 🛍️', sheetText: 'Kaldığın yerden devam et.',
+      emailText: 'Sepetindeki ürünler seni bekliyor. Kaldığın yerden devam et.', smsText: 'Favorilerin seni bekliyor, hemen göz at!' }
+      : { productText: 'Complete your order before your picks sell out.', sheetTitle: 'Your cart is ready 🛍️', sheetText: 'Pick up where you left off.',
+      emailText: 'Your picks are still waiting. Pick up where you left off.', smsText: 'Your favourites are waiting, take a look!' };
+  }
+  const logo = (domain, cls = '') => domain ? `<img data-uc-logo="${esc(domain)}" alt="" class="${cls}">` : `<span class="uc-logotext ${cls}">${esc(window.UC_BRANDNAME || '')}</span>`;
+  // *text* → bold. Placeholders the use case left in the copy ({produto}, {link_carrinho}, [Topic A]…) are drawn as
+  // dynamic-content tokens: links as a short underlined link on the brand's domain, everything else as a soft chip.
+  const bold = (t) => esc(t).replace(/\*([^*]+)\*/g, '<b>$1</b>').replace(/\{([^{}]{1,40})\}/g, (m, k) => {
+    if (/link|url|cart|carrinho|carrito|sepet|checkout|kasse|panier/i.test(k)) return `<u class="uc-phl">${esc((window.UC_DOMAIN || 'link') + '/…')}</u>`;
+    return `<span class="uc-ph">${k.replace(/[_-]+/g, ' ')}</span>`;
+  });
 
   // ---------------- WhatsApp (always mobile) ----------------
   function whatsapp(cfg) {
@@ -915,7 +1170,7 @@
   };
   function journey(cfg) {
     const S = setup(cfg, 'web'), J = S.L === TXT.tr ? JTXT.tr : JTXT.en;
-    const val = (k, ...a) => { const v = cfg[k]; if (v != null && v !== '') return v; const d = J[k]; return typeof d === 'function' ? d(...a) : d; };
+    const val = (k, ...a) => { const v = cfg[k]; if (v != null && v !== '') return v; if (S.noOffer && S.NO[k]) return S.NO[k]; const d = J[k]; return typeof d === 'function' ? d(...a) : d; };
     const ALL = ['ad', 'browse', 'home', 'signup', 'channels'];
     let steps = (Array.isArray(cfg.steps) && cfg.steps.length ? cfg.steps : ALL).map((x) => String(x).toLowerCase().trim()).filter((x) => ALL.includes(x));
     if (!steps.length) steps = ALL;
@@ -1003,7 +1258,7 @@
   function architect(cfg) {
     const S = setup(cfg, 'web'), J0 = S.L === TXT.tr ? JTXT.tr : JTXT.en, TR = S.L === TXT.tr;
     if (!window.UCJ) throw new Error('UC.scene architect needs journey.js');
-    const val = (k, ...a) => { const v = cfg[k]; if (v != null && v !== '') return v; const d = J0[k]; return typeof d === 'function' ? d(...a) : d; };
+    const val = (k, ...a) => { const v = cfg[k]; if (v != null && v !== '') return v; if (S.noOffer && S.NO[k]) return S.NO[k]; const d = J0[k]; return typeof d === 'function' ? d(...a) : d; };
     // Insider Architect module catalogue (exact names, colours by kind, icons from journey.js)
     const MOD = {
       'on event': ['starter', 'event'], 'on website event': ['starter', 'website'], 'on website visit': ['starter', 'website'], 'user website action': ['starter', 'website'],
@@ -1012,7 +1267,7 @@
       'wait for some time': ['wait', 'clock'], 'wait for event': ['wait', 'interaction'], 'wait for attribute': ['wait', 'attribute'],
       'wait until a time slot': ['wait', 'slot'], 'wait until dynamic time': ['wait', 'dyntime'],
       'on-site': ['channel', 'onsite', 'onsite'], 'email': ['channel', 'email', 'email'], 'sms': ['channel', 'sms', 'sms'], 'whatsapp': ['channel', 'whatsapp', 'whatsapp'],
-      'app push': ['channel', 'apppush', 'push'], 'inapp': ['channel', 'inapp', 'onsite'], 'web push': ['channel', 'webpush', 'webpush'], 'call an api': ['channel', 'api', null],
+      'app push': ['channel', 'apppush', 'push'], 'inapp': ['channel', 'inapp', 'inapp'], 'web push': ['channel', 'webpush', 'webpush'], 'call an api': ['channel', 'api', null],
       'facebook': ['channel', 'facebook', 'ad'], 'instagram': ['channel', 'instagram', 'ad'], 'google ads': ['channel', 'googleads', 'ad'],
       'youtube ads': ['channel', 'googleads', 'ad'], 'tiktok ads': ['channel', 'googleads', 'ad'],
       'check conditions': ['check', 'conditions'], 'check attribute': ['check', 'conditions'], 'check reachability': ['check', 'reach'],
@@ -1038,7 +1293,8 @@
       const i = tok.indexOf(':'); let k = (i < 0 ? tok : tok.slice(0, i)).trim().toLowerCase().replace(/\s+/g, ' '); const sub = i < 0 ? '' : tok.slice(i + 1).trim();
       k = ALIAS[k] || k; const m = MOD[k];
       if (!m) return mk({ kind: 'action', icon: 'business', label: tok.slice(0, i < 0 ? undefined : i).trim(), sub, t: 'action' });
-      const o = mk({ kind: m[0], icon: m[1], label: NICE(k), sub, t: m[0], key: k, mockType: m[2] || null });
+      const short = sub.replace(/\(\s*(?:button|buton|cta)\s*:[^)]*\)/i, '').trim();
+      const o = mk({ kind: m[0], icon: m[1], label: NICE(k), sub: short.length > 30 ? short.slice(0, 28).trim() + '…' : short, full: sub, t: m[0], key: k, mockType: m[2] || null });
       if (o.t === 'channel' && m[2] && m[2] !== 'ad') o.chip = 'On Send';
       return o;
     };
@@ -1066,12 +1322,6 @@
     });
     if (tail && tail.branches) tail.branches.forEach((b) => { if (b.next === undefined) b.next = null; });
 
-    const scr = S.scr;
-    scr.append(h(`<div class="sc-arch" id="sc-arch"><div class="sc-archhd"><span class="dot"></span><b>Architect</b><span class="nm">${esc(cfg.title || (TR ? 'Müşteri yolculuğu' : 'Customer journey'))}</span></div></div>`));
-    const host = scr.querySelector('#sc-arch');
-    const Jb = UCJ.build(host, root, { x: 24, y: 72, maxW: 590, maxH: 630 });
-    { const w = Jb.spec._w * Jb.scale; Jb.x = Math.max(24, Math.round((640 - w) / 2)); Jb.canvas.style.left = Jb.x + 'px'; }   // centre the flow in the panel
-    // channel mockups on the right, over the real site
     const panel = (it, i) => {
       const id = 'sc-m' + i;
       if (it.ch === 'email') return emailPhone(S, val, J0, id, 'sc-amock');
@@ -1080,9 +1330,49 @@
       if (it.ch === 'webpush') return `<div class="ucn-web sc-amock sc-awp" id="${id}" data-uc-hidden><div class="top"><span class="chrome"></span>Google Chrome · ${esc(S.domain)}</div><div class="row"><div class="ic light">${logo(S.domain)}</div><div><div class="t">${esc(val('pushTitle', S.customer))}</div><div class="b">${bold(val('pushText'))}</div></div></div><img class="hero" data-uc-product="1" alt=""></div>`;
       if (it.ch === 'ad') { const plat = { facebook: 'facebook.com', instagram: 'instagram.com', 'google ads': 'google.com', 'youtube ads': 'youtube.com', 'tiktok ads': 'tiktok.com' }[it.key] || 'instagram.com';
         return `<div class="sc-phone sm sc-amock" id="${id}" data-uc-hidden><div class="scr"><div class="sc-ighead"><img data-uc-logo="${plat}" alt="" class="sc-appic"><span>${esc(it.label)}</span></div><div class="sc-igpost"><div class="sc-igtop"><div class="sc-av uc-wlogo">${logo(S.domain)}</div><div><b>${esc(S.name)}</b><small>${esc(J0.sponsored)}</small></div></div><img class="sc-igimg" data-uc-product="0" alt=""><div class="sc-igcta">${esc(val('adCta'))}<span>›</span></div><div class="sc-igcap"><b>${esc(S.name)}</b> ${bold(val('adText'))}</div></div></div></div>`; }
-      if (it.ch === 'onsite' || it.ch === 'inapp') return `<div class="ucp sc-amock sc-aon" id="${id}" data-uc-hidden><div class="ucp-pad">${logo(S.domain, 'sc-plogo')}<h2>${esc(cfg.onsiteTitle || val('signupTitle', S.discount))}</h2><div class="sc-code">${esc(S.coupon)}</div></div></div>`;
+      if (it.ch === 'onsite' || it.ch === 'inapp') {
+        // message text: onsiteTitle / inappTitle → the node's own detail → a default; "(Button: X)" in the detail becomes the button
+        let detail = String(it.full || it.sub || ''), btn = '';
+        const bm = detail.match(/\(\s*(?:button|buton|cta)\s*:\s*([^)]+)\)/i); if (bm) { btn = bm[1].trim(); detail = detail.replace(bm[0], '').trim(); }
+        const TRx = S.L === TXT.tr;
+        const title = (it.ch === 'inapp' ? cfg.inappTitle : null) || cfg.onsiteTitle || (detail.length > 3 ? detail : '') || (S.noOffer ? (TRx ? 'Yardıma mı ihtiyacın var? Buradayız.' : 'Need a hand? We are here to help.') : val('signupTitle', S.discount));
+        const cta = (it.ch === 'inapp' ? cfg.inappCta : null) || cfg.onsiteCta || btn || (S.noOffer ? (TRx ? 'Devam et' : 'Continue') : (TRx ? 'Kodu kullan' : 'Use code'));
+        const code = S.noOffer ? '' : `<div class="sc-code">${esc(S.coupon)}</div>`;
+        const card = `<div class="ucp-pad">${logo(S.domain, 'sc-plogo')}<h2 class="${title.length > 60 ? 'long' : ''}">${bold(title)}</h2>${code}<button class="cta">${esc(cta)}</button></div>`;
+        if (/concierge|assistant|agent one|\bchat|asistan|sohbet|support agent/i.test(title + ' ' + (it.full || ''))) {
+          const qr = (Array.isArray(cfg.quick) ? cfg.quick : (TRx ? ['Oda müsaitliği', 'Kahvaltı', 'Otopark'] : ['Check availability', 'Ask about breakfast', 'Parking'])).slice(0, 3);
+          const greet = cfg.greeting || (TRx ? 'Merhaba! Size nasıl yardımcı olabilirim?' : 'Hi! How can I help you today?');
+          return `<div class="sc-amock sc-achat" id="${id}" data-uc-hidden><div class="hd"><span class="av">${logo(S.domain)}</span><div><b>${bold(title)}</b><small>${TRx ? 'Genellikle hemen yanıt verir' : 'Usually replies instantly'}</small></div></div>
+            <div class="bd"><div class="msg">${bold(greet)}</div><div class="qr">${qr.map((q) => `<span>${esc(q)}</span>`).join('')}</div></div>
+            <div class="ft"><span>${esc(cfg.placeholder || (TRx ? 'Mesajını yaz…' : 'Type a message…'))}</span><i>➤</i></div></div>`;
+        }
+        if (it.ch === 'inapp') return `<div class="sc-phone sm sc-amock\" id="${id}" data-uc-hidden><div class="scr sc-inapp"><div class="bar"><b>${esc(S.name)}</b></div><div class="ghost"><i></i><i></i><i></i></div><div class="ucp sc-iam">${card}</div></div></div>`;
+        return `<div class="ucp sc-amock sc-aon" id="${id}" data-uc-hidden>${card}</div>`;
+      }
       return `<div class="sc-phone sm sc-amock" id="${id}" data-uc-hidden><div class="scr sc-lock"><div class="clock">9:41</div><div class="ucn-ios"><div class="ic light">${logo(S.domain)}</div><div class="main"><div class="l1">${esc(S.name)}<span>${esc(J0.now)}</span></div><div class="b"><b>${esc(val('pushTitle', S.customer))}</b> ${bold(val('pushText'))}</div></div><img class="thumb" data-uc-product="1" alt=""></div></div></div>`;
     };
+    const panelFor = (it, i) => panel(it, i);
+    // A single channel and no starter (e.g. an Email-only or SMS-only use case): show that message on its own,
+    // centred over the site, instead of a one-node Architect canvas.
+    if (main.length === 1 && main[0].t === 'channel' && main[0].mockType) {
+      const it = main[0]; it.ch = it.mockType;
+      S.scr.append(h(`<div class="uc-dim" id="sc-dim" data-uc-hidden></div>`));
+      const tmp = document.createElement('div'); tmp.innerHTML = panelFor(it, 0); const el = tmp.firstElementChild; el.classList.add('sc-solo'); S.scr.append(el);
+      if (cfg.kpi) S.scr.append(h(`<div class="sc-kpi" id="sc-kpi" data-uc-hidden>🎯 ${esc(cfg.kpi)}</div>`));
+      if (!cfg.format) document.documentElement.dataset.format = 'gif';
+      const T = UC.timeline({ duration: 10, cursorStart: [1100, 640] });
+      let t = 0.6; T.show('#sc-dim', t, { anim: 'fade', dur: 0.3 }).show('#sc-m0', t + 0.1, { anim: 'up', dur: 0.5 });
+      const btn = el.querySelector('.mbtn, .sc-igcta, .ucn-ios, .bub');
+      if (btn) { btn.id = btn.id || 'sc-solo-cta'; t += 3.2; T.tap('#' + btn.id, t, { travel: 0.9 }); }
+      if (cfg.kpi) T.show('#sc-kpi', t + 0.6, { anim: 'pop', dur: 0.4 });
+      T.duration = t + 2.4; window.__UC_DURATION = T.duration; return T;
+    }
+    const scr = S.scr;
+    scr.append(h(`<div class="sc-arch" id="sc-arch"><div class="sc-archhd"><span class="dot"></span><b>Architect</b><span class="nm">${esc(cfg.title || (TR ? 'Müşteri yolculuğu' : 'Customer journey'))}</span></div></div>`));
+    const host = scr.querySelector('#sc-arch');
+    const Jb = UCJ.build(host, root, { x: 24, y: 72, maxW: 590, maxH: 630 });
+    { const w = Jb.spec._w * Jb.scale; Jb.x = Math.max(24, Math.round((640 - w) / 2)); Jb.canvas.style.left = Jb.x + 'px'; }   // centre the flow in the panel
+    // channel mockups on the right, over the real site
     scr.append(h(`<div class="uc-dim sc-adim" id="sc-dim" data-uc-hidden></div>`));
     const chans = main.filter((it) => it.t === 'channel' && it.mockType);
     chans.forEach((it, i) => { it.ch = it.mockType; it.mock = 'sc-m' + i; scr.append(h(panel(it, i))); });
@@ -1093,8 +1383,14 @@
     let t = UCJ.animateBuild(T, Jb, 0, 0.2) + 0.4;
     const P = UCJ.persona(Jb, { name: S.customer, initial: S.customer[0], color: getComputedStyle(document.documentElement).getPropertyValue('--brand').trim() || '#e8462b' });
     const walk = [[main[0].id, t]]; T.show('#sc-dim', t, { anim: 'fade', dur: 0.4 });
-    UCJ.check(T, Jb, main[0].id, t + 0.3);
     let prevMock = null;
+    if (main[0].mock) {   // the flow starts with a channel (e.g. an on-site concierge chat): show its message first
+      UCJ.active(T, Jb, main[0].id, t, t + 2.8);
+      T.show('#' + main[0].mock, t + 0.2, { anim: 'up', dur: 0.45 });
+      UCJ.link(T, Jb, main[0].id, 'right', [820, 380], t + 0.3, { dur: 0.6 });
+      prevMock = main[0].mock; t += 2.8;
+    }
+    UCJ.check(T, Jb, main[0].id, t + 0.3);
     main.slice(1).forEach((it) => {
       t += it.mock ? 1.2 : 1.0; walk.push([it.id, t]);
       UCJ.active(T, Jb, it.id, t - 0.1, t + (it.mock ? 2.6 : 0.8));
@@ -1306,20 +1602,66 @@
     return T;
   }
 
-  const SCENES = { whatsapp, popup, wheel, push, agent, journey, architect, recommender, clicker, badges };
+  // ---------------- Fit reassurance in the cart (Web Templates) ----------------
+  const FTXT = {
+    tr: { cartTitle: 'Sepetin', size: 'Beden', qty: 'Adet', remove: 'Kaldır', checkout: 'Siparişi Tamamla', title: 'İki beden arasında mısın?',
+      text: 'Sepetinde aynı ürünün birden fazla bedeni var. Sipariş vermeden önce beden rehberimize göz at.', cta: 'Beden Rehberini Gör',
+      guide: 'Beden Rehberi', chartHead: ['Beden', 'Göğüs (cm)', 'Bel (cm)'], best: (s) => `Sana en uygun beden: ${s}`, search: 'Ara', cart: 'Sepet', done: '✓ Siparişe geçiliyor' },
+    en: { cartTitle: 'Your Cart', size: 'Size', qty: 'Quantity', remove: 'Remove', checkout: 'Checkout', title: 'Between two sizes?',
+      text: 'You have more than one size of the same item in your cart. Check our size guide before you order.', cta: 'View Size Guide',
+      guide: 'Size Guide', chartHead: ['Size', 'Chest (cm)', 'Waist (cm)'], best: (s) => `Your best fit: ${s}`, search: 'Search', cart: 'Cart', done: '✓ Going to checkout' },
+  };
+  function fit(cfg) {
+    const S = setup(cfg), F = S.L === TXT.tr ? FTXT.tr : FTXT.en, M = S.mobile;
+    const val = (k, ...a) => { const v = cfg[k]; if (v != null && v !== '') return v; const d = F[k]; return typeof d === 'function' ? d(...a) : d; };
+    const sizes = (Array.isArray(cfg.sizes) && cfg.sizes.length >= 2 ? cfg.sizes : ['M', 'L']).slice(0, 2);
+    const best = cfg.fit || sizes[0];
+    const price = Array.isArray(cfg.prices) && cfg.prices[0] ? cfg.prices[0] : (cfg.price || '');
+    const chart = Array.isArray(cfg.chart) && cfg.chart.length ? cfg.chart.map((r) => String(r).split(/\s*[,;]\s*/))
+      : [['S', '88–92', '72–76'], ['M', '96–100', '80–84'], ['L', '104–108', '88–92'], ['XL', '112–116', '96–100']];
+    const row = (i) => `<div class="sc-crow" id="sc-row${i}"><div class="im"><img data-uc-product="0" alt=""></div><div class="info">
+      <div class="nm" data-uc-pname="0">${esc(cfg.productName || '')}</div><div class="meta">${price ? `<span>${esc(price)}</span>` : ''}<span>${esc(val('size'))} ${esc(sizes[i])}</span></div>
+      <div class="meta"><span>${esc(val('qty'))}</span><span class="q">1</span></div><a class="rm" id="sc-rm${i}">${esc(val('remove'))}</a></div></div>`;
+    const head = (Array.isArray(cfg.chartHead) && cfg.chartHead.length ? cfg.chartHead : val('chartHead'));
+    S.scr.append(h(`<div class="uc-dim" id="sc-dim" data-uc-hidden></div>`));
+    S.scr.append(h(`<div class="sc-win sc-fit${M ? ' m' : ''}" id="sc-win" data-uc-hidden>
+      ${M ? '' : `<div class="bar"><i></i><i></i><i></i><span class="tab">${esc(S.name)}</span></div>`}
+      <div class="hdr">${logo(S.domain, 'lg')}<span class="sp"></span><span>${esc(val('search'))}</span><span>${esc(val('cart'))} <b id="sc-cart">2</b></span></div>
+      <div class="cart"><div class="ct">${esc(val('cartTitle'))}</div>${row(0)}${row(1)}<button class="co" id="sc-co">${esc(val('checkout'))}</button></div>
+      <div class="msg" id="sc-msg" data-uc-hidden><span class="x">✕</span><b>📏 ${esc(val('title'))}</b><p>${bold(val('text'))}</p><button id="sc-cta">${esc(val('cta'))}</button></div>
+      <div class="guide" id="sc-guide" data-uc-hidden><div class="gh"><b>${esc(val('guide'))}</b><span class="x">✕</span></div>
+        <table><tr>${head.map((x) => `<th>${esc(x)}</th>`).join('')}</tr>${chart.map((r) => `<tr class="${String(r[0]).trim() === String(best).trim() ? 'best' : ''}" ${String(r[0]).trim() === String(best).trim() ? 'id="sc-best"' : ''}>${r.map((c) => `<td>${esc(c)}</td>`).join('')}</tr>`).join('')}</table>
+        <div class="fitc" id="sc-fitc" data-uc-hidden>✓ ${esc(val('best', best))}</div></div></div>`));
+    const T = UC.timeline({ duration: 20, cursorStart: M ? null : [1100, 640] });
+    let t = 0.6;
+    T.show('#sc-dim', t, { anim: 'fade', dur: 0.3 }).show('#sc-win', t, { anim: 'pop', dur: 0.45 });
+    T.move(M ? [160, 300] : [420, 330], t + 1.4, 0.8).move(M ? [160, 470] : [420, 470], t + 2.4, 0.7);
+    t += 3.0; T.show('#sc-msg', t, { anim: M ? 'up' : 'left', dur: 0.45 });
+    t += 2.2; T.tap('#sc-cta', t, { travel: 0.7 });
+    t += 0.3; T.show('#sc-guide', t, { anim: M ? 'sheet' : 'slideR', dur: 0.45 });
+    t += 1.2; T.cls('#sc-best', 'on', t); T.show('#sc-fitc', t + 0.3, { anim: 'pop', dur: 0.3 });
+    t += 2.0; T.tap('#sc-guide .x', t, { travel: 0.6 }); T.hide('#sc-guide', t + 0.15, { anim: M ? 'fade' : 'slideR', dur: 0.35 }).hide('#sc-msg', t + 0.15, { anim: 'fade', dur: 0.3 });
+    const drop = String(sizes[0]).trim() === String(best).trim() ? 1 : 0;
+    t += 0.9; T.tap('#sc-rm' + drop, t, { travel: 0.7 });
+    t += 0.2; T.hide('#sc-row' + drop, t, { anim: 'fade', dur: 0.3 }).text('#sc-cart', '1', t + 0.1);
+    t += 1.0; T.tap('#sc-co', t, { travel: 0.7 }).text('#sc-co', esc(val('done')), t + 0.15).cls('#sc-co', 'ok', t + 0.15);
+    T.duration = t + 1.8; window.__UC_DURATION = T.duration;
+    return T;
+  }
+
+  const SCENES = { whatsapp, popup, wheel, push, agent, journey, architect, recommender, clicker, badges, fit };
   // forgiving type names (agents sometimes use the product or template name instead of the scene type)
   const ALIASES = { clickergame: 'clicker', 'clicker-game': 'clicker', game: 'clicker', tap: 'clicker', tapgame: 'clicker', scratch: 'wheel', spin: 'wheel', spintowin: 'wheel',
     gamification: 'wheel', webtemplates: 'popup', 'web-templates': 'popup', webtemplate: 'popup', onsite: 'popup', exitintent: 'popup', lead: 'popup', newsletter: 'popup',
     webpush: 'push', apppush: 'push', notification: 'push', agentone: 'agent', chat: 'agent', assistant: 'agent', smartrecommender: 'recommender',
-    recommendation: 'recommender', recommendations: 'recommender', badge: 'badges', productbadges: 'badges', socialproof: 'badges', datamatch: 'badges', fbt: 'recommender', search: 'recommender', story: 'journey', personalization: 'journey', flow: 'architect' };
+    recommendation: 'recommender', recommendations: 'recommender', badge: 'badges', productbadges: 'badges', sizeguide: 'fit', size: 'fit', fitcheck: 'fit', cart: 'fit', cartmessage: 'fit', socialproof: 'badges', datamatch: 'badges', fbt: 'recommender', search: 'recommender', story: 'journey', personalization: 'journey', flow: 'architect' };
   window.UC.scene = function (cfg) {
     cfg = cfg || {};
     let key = String(cfg.type || '').toLowerCase().replace(/[\s_]+/g, '');
     if (!SCENES[key] && ALIASES[key]) { if (key === 'search' && !cfg.widget) cfg.widget = 'search'; key = ALIASES[key]; }
     const f = SCENES[key];
-    if (!f) throw new Error('UC.scene: unknown type "' + cfg.type + '" (use whatsapp, popup, wheel, clicker, badges, push, agent, recommender, journey or architect)');
+    if (!f) throw new Error('UC.scene: unknown type "' + cfg.type + '" (use whatsapp, popup, wheel, clicker, badges, fit, push, agent, recommender, journey or architect)');
     cfg.type = key;
-    if (!cfg.site) throw new Error('UC.scene: "site" (the brand page URL) is required');
     return f(cfg);
   };
 })();
