@@ -886,7 +886,17 @@
     telecommunications: 'telco', telecom: 'telco', telco: 'telco', mobileoperator: 'telco',
     supermarketsstores: 'grocery', supermarkets: 'grocery', grocery: 'grocery',
     giftcards: 'giftcards', giftcard: 'giftcards', cars: 'automotive', auto: 'automotive', automotive: 'automotive' };
-  function demoIndustry(x) { if (!x) return null; const k = String(x).toLowerCase().replace(/[^a-z]/g, ''); return INDUSTRIES[k] || INDUSTRIES[IND_ALIAS[k]] || null; }
+  const IND_KEYWORDS = [[/hotel|resort|stay|rental|booking|villa|airbnb/, 'rental'], [/airline|flight|travel|tour|ota/, 'travel'], [/fintech|payment|wallet|bank|financ|credit|loan|invest/, 'banking'],
+    [/insur/, 'insurance'], [/telco|telecom|mobile ?operator|broadband|isp/, 'telco'], [/bet|casino/, 'betting'], [/lotter/, 'lottery'], [/gam/, 'gaming'],
+    [/educat|learn|course|school|universit/, 'education'], [/job|career|recruit|employ/, 'jobs'], [/health|pharma|clinic|hospital|wellness/, 'health'],
+    [/charit|non.?profit|ngo|donat/, 'nonprofit'], [/b2b|saas|software|corporate|business/, 'corporate'], [/compar/, 'comparison'],
+    [/news|media|publish|magazine|stream/, 'news'], [/ticket|event|entertain|cinema|concert/, 'tickets'], [/restaurant|food|delivery|qsr|cafe/, 'food'],
+    [/auto|car|vehicle|motor/, 'automotive'], [/real ?estate|propert|classified/, 'realestate'], [/gift/, 'giftcards'], [/grocer|supermarket|fmcg|market/, 'grocery']];
+  function demoIndustry(x) {
+    if (!x) return null; const raw = String(x).toLowerCase(), k = raw.replace(/[^a-z]/g, '');
+    const hit = INDUSTRIES[k] || INDUSTRIES[IND_ALIAS[k]]; if (hit) return hit;
+    const m = IND_KEYWORDS.find(([re]) => re.test(raw)); return m ? INDUSTRIES[m[1]] || null : null;
+  }
   function demoStore(I, cfg, name, domain, tr) {
     const L = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? v[tr ? 'tr' : 'en'] : v);
     const items = I.items.map(([src0, n]) => { const src = L(src0); return [src.startsWith('data:') ? src.replace(/BRAND/g, encodeURIComponent(String(name).toUpperCase().slice(0, 12))) : src, L(n)]; });
@@ -1255,7 +1265,7 @@
       'wait for some time': ['wait', 'clock'], 'wait for event': ['wait', 'interaction'], 'wait for attribute': ['wait', 'attribute'],
       'wait until a time slot': ['wait', 'slot'], 'wait until dynamic time': ['wait', 'dyntime'],
       'on-site': ['channel', 'onsite', 'onsite'], 'email': ['channel', 'email', 'email'], 'sms': ['channel', 'sms', 'sms'], 'whatsapp': ['channel', 'whatsapp', 'whatsapp'],
-      'app push': ['channel', 'apppush', 'push'], 'inapp': ['channel', 'inapp', 'onsite'], 'web push': ['channel', 'webpush', 'webpush'], 'call an api': ['channel', 'api', null],
+      'app push': ['channel', 'apppush', 'push'], 'inapp': ['channel', 'inapp', 'inapp'], 'web push': ['channel', 'webpush', 'webpush'], 'call an api': ['channel', 'api', null],
       'facebook': ['channel', 'facebook', 'ad'], 'instagram': ['channel', 'instagram', 'ad'], 'google ads': ['channel', 'googleads', 'ad'],
       'youtube ads': ['channel', 'googleads', 'ad'], 'tiktok ads': ['channel', 'googleads', 'ad'],
       'check conditions': ['check', 'conditions'], 'check attribute': ['check', 'conditions'], 'check reachability': ['check', 'reach'],
@@ -1281,7 +1291,8 @@
       const i = tok.indexOf(':'); let k = (i < 0 ? tok : tok.slice(0, i)).trim().toLowerCase().replace(/\s+/g, ' '); const sub = i < 0 ? '' : tok.slice(i + 1).trim();
       k = ALIAS[k] || k; const m = MOD[k];
       if (!m) return mk({ kind: 'action', icon: 'business', label: tok.slice(0, i < 0 ? undefined : i).trim(), sub, t: 'action' });
-      const o = mk({ kind: m[0], icon: m[1], label: NICE(k), sub, t: m[0], key: k, mockType: m[2] || null });
+      const short = sub.replace(/\(\s*(?:button|buton|cta)\s*:[^)]*\)/i, '').trim();
+      const o = mk({ kind: m[0], icon: m[1], label: NICE(k), sub: short.length > 30 ? short.slice(0, 28).trim() + '…' : short, full: sub, t: m[0], key: k, mockType: m[2] || null });
       if (o.t === 'channel' && m[2] && m[2] !== 'ad') o.chip = 'On Send';
       return o;
     };
@@ -1317,7 +1328,18 @@
       if (it.ch === 'webpush') return `<div class="ucn-web sc-amock sc-awp" id="${id}" data-uc-hidden><div class="top"><span class="chrome"></span>Google Chrome · ${esc(S.domain)}</div><div class="row"><div class="ic light">${logo(S.domain)}</div><div><div class="t">${esc(val('pushTitle', S.customer))}</div><div class="b">${bold(val('pushText'))}</div></div></div><img class="hero" data-uc-product="1" alt=""></div>`;
       if (it.ch === 'ad') { const plat = { facebook: 'facebook.com', instagram: 'instagram.com', 'google ads': 'google.com', 'youtube ads': 'youtube.com', 'tiktok ads': 'tiktok.com' }[it.key] || 'instagram.com';
         return `<div class="sc-phone sm sc-amock" id="${id}" data-uc-hidden><div class="scr"><div class="sc-ighead"><img data-uc-logo="${plat}" alt="" class="sc-appic"><span>${esc(it.label)}</span></div><div class="sc-igpost"><div class="sc-igtop"><div class="sc-av uc-wlogo">${logo(S.domain)}</div><div><b>${esc(S.name)}</b><small>${esc(J0.sponsored)}</small></div></div><img class="sc-igimg" data-uc-product="0" alt=""><div class="sc-igcta">${esc(val('adCta'))}<span>›</span></div><div class="sc-igcap"><b>${esc(S.name)}</b> ${bold(val('adText'))}</div></div></div></div>`; }
-      if (it.ch === 'onsite' || it.ch === 'inapp') return `<div class="ucp sc-amock sc-aon" id="${id}" data-uc-hidden><div class="ucp-pad">${logo(S.domain, 'sc-plogo')}<h2>${esc(cfg.onsiteTitle || val('signupTitle', S.discount))}</h2><div class="sc-code">${esc(S.coupon)}</div></div></div>`;
+      if (it.ch === 'onsite' || it.ch === 'inapp') {
+        // message text: onsiteTitle / inappTitle → the node's own detail → a default; "(Button: X)" in the detail becomes the button
+        let detail = String(it.full || it.sub || ''), btn = '';
+        const bm = detail.match(/\(\s*(?:button|buton|cta)\s*:\s*([^)]+)\)/i); if (bm) { btn = bm[1].trim(); detail = detail.replace(bm[0], '').trim(); }
+        const TRx = S.L === TXT.tr;
+        const title = (it.ch === 'inapp' ? cfg.inappTitle : null) || cfg.onsiteTitle || (detail.length > 3 ? detail : '') || (S.noOffer ? (TRx ? 'Yardıma mı ihtiyacın var? Buradayız.' : 'Need a hand? We are here to help.') : val('signupTitle', S.discount));
+        const cta = (it.ch === 'inapp' ? cfg.inappCta : null) || cfg.onsiteCta || btn || (S.noOffer ? (TRx ? 'Devam et' : 'Continue') : (TRx ? 'Kodu kullan' : 'Use code'));
+        const code = S.noOffer ? '' : `<div class="sc-code">${esc(S.coupon)}</div>`;
+        const card = `<div class="ucp-pad">${logo(S.domain, 'sc-plogo')}<h2 class="${title.length > 60 ? 'long' : ''}">${bold(title)}</h2>${code}<button class="cta">${esc(cta)}</button></div>`;
+        if (it.ch === 'inapp') return `<div class="sc-phone sm sc-amock" id="${id}" data-uc-hidden><div class="scr sc-inapp"><div class="bar"><b>${esc(S.name)}</b></div><div class="ghost"><i></i><i></i><i></i></div><div class="ucp sc-iam">${card}</div></div></div>`;
+        return `<div class="ucp sc-amock sc-aon" id="${id}" data-uc-hidden>${card}</div>`;
+      }
       return `<div class="sc-phone sm sc-amock" id="${id}" data-uc-hidden><div class="scr sc-lock"><div class="clock">9:41</div><div class="ucn-ios"><div class="ic light">${logo(S.domain)}</div><div class="main"><div class="l1">${esc(S.name)}<span>${esc(J0.now)}</span></div><div class="b"><b>${esc(val('pushTitle', S.customer))}</b> ${bold(val('pushText'))}</div></div><img class="thumb" data-uc-product="1" alt=""></div></div></div>`;
     };
     const panelFor = (it, i) => panel(it, i);

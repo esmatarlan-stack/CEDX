@@ -904,3 +904,14 @@ img.sc-hero.uc-noimg, .sc-toast img.uc-noimg, .ucn-ios img.thumb.uc-noimg, .ucn-
 /* drawn industry tiles keep their text side visible when a card crops them */
 img[src^="data:image/svg"] { object-position: left center; }
 img.uc-tile { object-position: left center !important; }
+/* on-site / in-app message cards in the Architect scene */
+.sc-aon h2.long, .sc-iam h2.long { font-size: 17px; line-height: 1.35; font-weight: 700; }
+.sc-aon .cta, .sc-iam .cta { width: 100%; margin-top: 14px; height: 44px; border-radius: 10px; background: var(--brand); color: var(--brand-ink); font: 700 14px/1 var(--font); }
+.sc-phone > .scr.sc-inapp { background: #f2f3f6; padding-top: 40px; }
+.sc-inapp .bar { height: 46px; display: flex; align-items: center; justify-content: center; background: #fff; border-bottom: 1px solid #e6e6ea; font: 700 15px/1 var(--ios); color: var(--brand); }
+.sc-inapp .ghost { padding: 14px; display: grid; gap: 10px; }
+.sc-inapp .ghost i { display: block; height: 110px; border-radius: 12px; background: #e3e5ea; }
+.sc-inapp::after { content: ''; position: absolute; inset: 0; background: rgba(0,0,0,.35); z-index: 1; }
+.sc-iam { position: absolute; left: 14px; right: 14px; top: 50%; translate: 0 -50%; z-index: 2; --pw: auto; width: auto; text-align: center; border-radius: 16px; }
+.sc-iam .ucp-pad { padding: 22px 18px 18px; }
+.sc-iam h2 { font: 800 18px/1.3 var(--font); margin: 6px 0 0; color: #111; }
