@@ -1030,3 +1030,38 @@ img.uc-tile { object-position: left center !important; }
 .uc-deco .cap { position: absolute; left: 0; top: 0; width: 100%; height: 22px; filter: drop-shadow(0 2px 2px rgba(80,100,130,.35)); }
 [data-surface="mobile"] .uc-deco .cap { top: 44px; height: 14px; }
 :is(.uc-theme-christmas, .uc-theme-newyear, .uc-theme-valentine) .uc-deco .bits i { display: none; }
+
+/* email mockup in a seasonal theme: festive header + band */
+.sc-mail .mfest, .sc-amock .mfest { display: none; }
+.uc-theme .sc-mail .mfest { display: block; height: 58px; position: relative; overflow: hidden; }
+.uc-theme .sc-mail .mfest::after { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 26px; letter-spacing: 10px; }
+.uc-theme-newyear .sc-mail .mhead { background: linear-gradient(135deg, #0b1026, #1c1f3f) !important; }
+.uc-theme-newyear .sc-mail .mfest { background:
+  radial-gradient(circle at 12% 30%, #f4c430 0 2px, transparent 3px), radial-gradient(circle at 28% 70%, #fff1b8 0 1.5px, transparent 2.5px),
+  radial-gradient(circle at 45% 25%, #e9c46a 0 2.5px, transparent 3.5px), radial-gradient(circle at 63% 65%, #fff 0 1.5px, transparent 2.5px),
+  radial-gradient(circle at 80% 35%, #f4c430 0 2px, transparent 3px), radial-gradient(circle at 92% 75%, #e9c46a 0 1.5px, transparent 2.5px),
+  radial-gradient(60% 120% at 50% 0%, #2b2f5c, #0b1026); }
+.uc-theme-newyear .sc-mail .mfest::after { content: '🎆 ✨ 🥂 ✨ 🎆'; }
+.uc-theme-christmas .sc-mail .mhead { background: linear-gradient(135deg, #8e1426, #b81d33) !important; }
+.uc-theme-christmas .sc-mail .mfest { background: radial-gradient(circle at 15% 30%, #fff 0 2px, transparent 3px), radial-gradient(circle at 40% 70%, #fff 0 1.5px, transparent 2.5px),
+  radial-gradient(circle at 70% 30%, #fff 0 2px, transparent 3px), radial-gradient(circle at 88% 70%, #fff 0 1.5px, transparent 2.5px), linear-gradient(180deg, #1d5c3f, #123f2c); }
+.uc-theme-christmas .sc-mail .mfest::after { content: '🎄 ❄ 🎁 ❄ 🎄'; color: #fff; }
+.uc-theme-valentine .sc-mail .mhead { background: linear-gradient(135deg, #c9184a, #ff4d6d) !important; }
+.uc-theme-valentine .sc-mail .mfest { background: linear-gradient(180deg, #ffe0e8, #ffc2d1); }
+.uc-theme-valentine .sc-mail .mfest::after { content: '💝 ♥ 🌹 ♥ 💝'; color: #e0245e; }
+.uc-theme-halloween .sc-mail .mhead { background: linear-gradient(135deg, #2b123d, #4a1d6b) !important; }
+.uc-theme-halloween .sc-mail .mfest { background: linear-gradient(180deg, #2b123d, #1a0b26); }
+.uc-theme-halloween .sc-mail .mfest::after { content: '🎃 🦇 🕸 🦇 🎃'; }
+.uc-theme .sc-mail .mbtn { background: var(--theme) !important; color: #fff !important; }
+.uc-theme .sc-amock .mfest { display: block; height: 52px; position: relative; overflow: hidden; border-radius: inherit; border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
+.uc-theme .sc-amock .mfest::after { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 22px; letter-spacing: 10px; }
+.uc-theme-newyear .sc-amock .mfest { background: radial-gradient(circle at 12% 30%, #f4c430 0 2px, transparent 3px), radial-gradient(circle at 45% 25%, #e9c46a 0 2.5px, transparent 3.5px), radial-gradient(circle at 80% 35%, #f4c430 0 2px, transparent 3px), radial-gradient(circle at 63% 70%, #fff 0 1.5px, transparent 2.5px), radial-gradient(60% 120% at 50% 0%, #2b2f5c, #0b1026); }
+.uc-theme-newyear .sc-amock .mfest::after { content: '🎆 ✨ 🥂 ✨ 🎆'; }
+.uc-theme-christmas .sc-amock .mfest { background: radial-gradient(circle at 15% 30%, #fff 0 2px, transparent 3px), radial-gradient(circle at 70% 30%, #fff 0 2px, transparent 3px), radial-gradient(circle at 40% 70%, #fff 0 1.5px, transparent 2.5px), linear-gradient(180deg, #1d5c3f, #123f2c); }
+.uc-theme-christmas .sc-amock .mfest::after { content: '🎄 ❄ 🎁 ❄ 🎄'; color: #fff; }
+.uc-theme-valentine .sc-amock .mfest { background: linear-gradient(180deg, #ffe0e8, #ffc2d1); }
+.uc-theme-valentine .sc-amock .mfest::after { content: '💝 ♥ 🌹 ♥ 💝'; color: #e0245e; }
+.uc-theme-halloween .sc-amock .mfest { background: linear-gradient(180deg, #2b123d, #1a0b26); }
+.uc-theme-halloween .sc-amock .mfest::after { content: '🎃 🦇 🕸 🦇 🎃'; }
+.uc-theme .sc-amock .ucp-pad .cta { background: var(--theme) !important; }
+.uc-theme .sc-aon { overflow: hidden; }

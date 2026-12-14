@@ -655,8 +655,16 @@
     if (cfg.lang) root.lang = cfg.lang;
     // Demo brand Posh: retail-type industries use the real Posh store, all others get an industry demo store
     const RETAILISH = /clothing|fashion|footwear|shoe|department|retail|ecommerce|marketplace|electronic|jewel|accessor|beauty|cosmetic|furniture|homedecor|apparel/;
+    // A placeholder brand ("Brand", "Partner", no brand at all) with no website becomes Insider One's demo brand Posh,
+    // so the background is a real store instead of an empty skeleton.
+    const GENERIC = /^(the\s+)?(brand|brand\s*name|partner|your\s*brand|client|customer|company|store|retailer|marka|firma|demo|example|x|n\/a)?$/i;
+    if (!cfg.site && !(cfg.brand && cfg.brand.domain) && GENERIC.test(String((cfg.brand && cfg.brand.name) || '').trim())) {
+      cfg.brand = Object.assign({}, cfg.brand || {}, { name: 'Posh', domain: 'poshstreet.shop' });
+      if (!cfg.brand.color || /^#?(111111|000000)$/i.test(cfg.brand.color)) cfg.brand.color = '#10296E';
+    }
     const isPosh = /posh/i.test(String((cfg.brand && (cfg.brand.domain || cfg.brand.name)) || ''));
-    const site = cfg.site || (isPosh && cfg.industry && RETAILISH.test(String(cfg.industry).toLowerCase().replace(/[^a-z]/g, '')) ? 'https://poshstreet.shop/' : '');
+    const poshGuess = isPosh && !cfg.industry && !demoIndustry([cfg.title, cfg.sub].filter(Boolean).join(' '));
+    const site = cfg.site || (isPosh && ((cfg.industry && RETAILISH.test(String(cfg.industry).toLowerCase().replace(/[^a-z]/g, ''))) || poshGuess) ? 'https://poshstreet.shop/' : '');
     let domain = (cfg.brand && cfg.brand.domain) || '';
     try { domain = domain || new URL(site).hostname.replace(/^www\./, ''); } catch (e) {}
     const name = (cfg.brand && cfg.brand.name) || (domain.split('.')[0] || 'Brand').replace(/^./, (c) => c.toUpperCase());
@@ -1230,7 +1238,7 @@
       <div class="msub">${esc(val('emailSubject', S.customer))}</div>
       <div class="mfrom"><div class="sc-av uc-wlogo">${logo(S.domain)}</div><div><b>${esc(S.name)}</b><small>to me · 09:41</small></div></div>
       <div class="mbody">
-        <div class="mhead">${logo(S.domain, 'sc-plogo')}</div>
+        <div class="mhead">${logo(S.domain, 'sc-plogo')}</div><div class="mfest"></div>
         ${val('emailImg') ? `<img class="mhero" src="${esc(val('emailImg'))}" alt="">` : '<img class="mhero" data-uc-product="0" alt="">'}
         <h3>${esc(val('emailTitle'))}</h3>
         <p>${bold(val('emailText', S.customer, S.coupon, S.discount))}</p>
@@ -1430,7 +1438,7 @@
         const title = (it.ch === 'inapp' ? cfg.inappTitle : null) || cfg.onsiteTitle || (detail.length > 3 ? detail : '') || (S.noOffer ? (TRx ? 'Yardıma mı ihtiyacın var? Buradayız.' : 'Need a hand? We are here to help.') : val('signupTitle', S.discount));
         const cta = (it.ch === 'inapp' ? cfg.inappCta : null) || cfg.onsiteCta || btn || (S.noOffer ? (TRx ? 'Devam et' : 'Continue') : (TRx ? 'Kodu kullan' : 'Use code'));
         const code = S.noOffer ? '' : `<div class="sc-code">${esc(S.coupon)}</div>`;
-        const card = `<div class="ucp-pad">${logo(S.domain, 'sc-plogo')}<h2 class="${title.length > 60 ? 'long' : ''}">${bold(title)}</h2>${code}<button class="cta">${esc(cta)}</button></div>`;
+        const card = `<div class="mfest"></div><div class="ucp-pad">${logo(S.domain, 'sc-plogo')}<h2 class="${title.length > 60 ? 'long' : ''}">${bold(title)}</h2>${code}<button class="cta">${esc(cta)}</button></div>`;
         if (/concierge|assistant|agent one|\bchat|asistan|sohbet|support agent/i.test(title + ' ' + (it.full || ''))) {
           const qr = (Array.isArray(cfg.quick) ? cfg.quick : (TRx ? ['Oda müsaitliği', 'Kahvaltı', 'Otopark'] : ['Check availability', 'Ask about breakfast', 'Parking'])).slice(0, 3);
           const greet = cfg.greeting || (TRx ? 'Merhaba! Size nasıl yardımcı olabilirim?' : 'Hi! How can I help you today?');
