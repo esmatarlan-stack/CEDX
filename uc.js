@@ -677,7 +677,8 @@
     const L = /^tr/i.test(cfg.lang || root.lang || '') ? TXT.tr : TXT.en;
     const noOffer = /^(none|no|-|0)?$/i.test(String(cfg.coupon == null ? 'x' : cfg.coupon).trim()) && cfg.coupon != null || String(cfg.discount) === '0';
     const NO = noOfferText(L === TXT.tr);
-    const pick = (key, sub, ...args) => { const v = cfg[key]; if (v != null && v !== '') return v; if (noOffer && NO[key]) return NO[key]; const d = L[sub][key]; return typeof d === 'function' ? d(...args) : d; };
+    const pick = (key, sub, ...args) => { const v = cfg[key]; if (v != null && v !== '') return v; if (noOffer && NO[key] && (sub === 'popup' || sub === 'wa' || !/^(title|kicker|text|cta|done|toast)$/.test(key))) return NO[key]; const d = L[sub][key]; return typeof d === 'function' ? d(...args) : d; };
+    applyTheme(cfg.theme, scr);
     return { scr, surface, mobile: surface === 'mobile', domain, name, L, pick, noOffer, NO, customer: cfg.customer || (L === TXT.tr ? 'Ayşe' : 'Emma'),
       coupon: cfg.coupon || (name.replace(/[^A-Za-z0-9]/g, '').toUpperCase().slice(0, 8) + '10'), discount: cfg.discount || (L === TXT.tr ? '%10' : '10%') };
   }
@@ -902,7 +903,7 @@
   function demoStore(I, cfg, name, domain, tr) {
     const L = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? v[tr ? 'tr' : 'en'] : v);
     const items = I.items.map(([src0, n]) => { const src = L(src0); return [src.startsWith('data:') ? src.replace(/BRAND/g, encodeURIComponent(String(name).toUpperCase().slice(0, 12))) : src, L(n)]; });
-    window.UC_IMAGES = items.map((x) => x[0]); window.UC_PNAMES = items.map((x) => x[1]);
+    if (!(cfg.images && String(cfg.images).length)) { window.UC_IMAGES = items.map((x) => x[0]); window.UC_PNAMES = items.map((x) => x[1]); }
     const key = Object.keys(INDUSTRIES).find((k) => INDUSTRIES[k] === I), V = IND_VOCAB[key] && IND_VOCAB[key][tr ? 'tr' : 'en'];
     if (V) Object.keys(V).forEach((k) => { if (cfg[k] == null || cfg[k] === '') cfg[k] = V[k]; });
     const hero = L(I.hero), lg = domain ? `<img data-uc-logo="${esc(domain)}" alt="" class="lgi">` : '';
@@ -910,11 +911,40 @@
       <div class="hero"${I.hero.img ? '' : ' data-plain'}>${I.hero.img ? `<img src="${esc(I.hero.img)}" alt="">` : ''}${I.hero.emoji ? `<span class="deco">${I.hero.emoji}</span>` : ''}<div class="tx"><h1>${esc(hero[0])}</h1><p>${esc(hero[1])}</p><b>${esc(hero[2])}</b></div></div>
       <div class="row"><h3>${esc(L(I.row))}</h3><div class="grid">${items.slice(0, 4).map(([src, n]) => `<div class="it"><img src="${esc(src)}" alt=""><span>${esc(n)}</span></div>`).join('')}</div></div></div>`;
   }
+  // ---------- Seasonal themes (theme=christmas | newyear | valentine | halloween) ----------
+  // Static, deterministic decorations (so GIF / MP4 frames are identical every time) + a festive accent on cards.
+  const THEMES = {
+    christmas: { accent: '#c8102e', accent2: '#1f6b3a', glyphs: ['❄', '❅', '❆'], glyphColor: 'rgba(255,255,255,.9)', lights: ['#e63946', '#f4c430', '#2a9d8f', '#4cc9f0'], tag: '🎄', snow: true },
+    newyear: { accent: '#b8860b', accent2: '#111', glyphs: ['✦', '✧', '★'], glyphColor: '#e9c46a', lights: ['#f4c430', '#ffd166', '#e9c46a', '#fff1b8'], tag: '🎆', confetti: ['#f4c430', '#e9c46a', '#ffffff', '#c0c0c0', '#d4a017'] },
+    valentine: { accent: '#e0245e', accent2: '#8b0a35', glyphs: ['♥', '♡', '♥'], glyphColor: '#ff6b9a', lights: ['#ff4d6d', '#ff8fab', '#ffccd5', '#c9184a'], tag: '💘' },
+    halloween: { accent: '#e8772e', accent2: '#2b123d', glyphs: ['✦', '🦇', '✦'], glyphColor: '#f4a261', lights: ['#e8772e', '#7b2cbf', '#f4a261', '#e8772e'], tag: '🎃' },
+  };
+  const THEME_ALIAS = { xmas: 'christmas', noel: 'christmas', holiday: 'christmas', holidays: 'christmas', winter: 'christmas', yilbasi: 'newyear', yılbaşı: 'newyear', nye: 'newyear',
+    newyears: 'newyear', 'new-year': 'newyear', new_year: 'newyear', valentines: 'valentine', sevgililer: 'valentine', love: 'valentine', cadilar: 'halloween' };
+  function applyTheme(name, scr) {
+    if (!name) return; let k = String(name).toLowerCase().trim(); k = THEMES[k] ? k : THEME_ALIAS[k] || THEME_ALIAS[k.replace(/[^a-zı]/g, '')]; const th = THEMES[k]; if (!th) return;
+    const root = document.documentElement; root.classList.add('uc-theme', 'uc-theme-' + k);
+    root.style.setProperty('--theme', th.accent); root.style.setProperty('--theme2', th.accent2);
+    let seed = 7; const rnd = () => (seed = (seed * 9301 + 49297) % 233280) / 233280;
+    const W = 100, bulbs = 26;
+    const garland = `<svg class="g" viewBox="0 0 ${W * 10} 60" preserveAspectRatio="none"><path d="M0 8 Q ${W * 2.5} 52 ${W * 5} 10 T ${W * 10} 8" fill="none" stroke="${th.accent2}" stroke-width="3" opacity=".8"/>` +
+      Array.from({ length: bulbs }, (_, i) => { const x = (i + 0.5) * (W * 10 / bulbs), u = x / (W * 10), y = 8 + 40 * Math.sin(Math.PI * ((u * 2) % 1)) * (u < 0.5 ? 1 : 1) + 6;
+        return `<circle cx="${x}" cy="${y}" r="7" fill="${th.lights[i % th.lights.length]}"/><circle cx="${x}" cy="${y}" r="13" fill="${th.lights[i % th.lights.length]}" opacity=".25"/>`; }).join('') + '</svg>';
+    const bits = Array.from({ length: 34 }, () => {
+      const x = (rnd() * 100).toFixed(1), y = (rnd() * 100).toFixed(1), sz = (10 + rnd() * 16).toFixed(0), op = (0.35 + rnd() * 0.5).toFixed(2), r = (rnd() * 360).toFixed(0);
+      if (th.confetti && rnd() < 0.6) return `<i class="cf" style="left:${x}%;top:${y}%;width:${(sz / 2.2).toFixed(0)}px;height:${(sz / 5).toFixed(0)}px;background:${th.confetti[Math.floor(rnd() * th.confetti.length)]};opacity:${op};rotate:${r}deg"></i>`;
+      return `<i style="left:${x}%;top:${y}%;font-size:${sz}px;opacity:${op};color:${th.glyphColor};rotate:${r}deg">${th.glyphs[Math.floor(rnd() * th.glyphs.length)]}</i>`;
+    }).join('');
+    scr.append(h(`<div class="uc-deco" aria-hidden="true"><div class="bits">${bits}</div>${garland}</div>`));
+    root.dataset.themeTag = th.tag;
+  }
   // texts without a coupon, used when coupon=NONE or discount=0
   function noOfferText(tr) {
-    return tr ? { productText: 'Siparişini şimdi tamamla, favorilerin tükenmeden.', sheetTitle: 'Sepetin hazır 🛍️', sheetText: 'Kaldığın yerden devam et.',
+    return tr ? { productText: 'Siparişini şimdi tamamla, favorilerin tükenmeden.', sheetTitle: 'Sana önerdiğimiz ürün', sheetText: 'Ürünü incele, beğenirsen sepetine ekle.', sheetCta: 'Sepete Ekle',
+      kicker: 'SANA ÖZEL', title: 'Senin için seçtik', text: 'Tam aradığın şey olabilir. Bir göz at.', cta: 'Hemen Bak', done: '✓ Açılıyor', toast: 'Senin için seçtiklerimiz açıldı',
       emailText: 'Sepetindeki ürünler seni bekliyor. Kaldığın yerden devam et.', smsText: 'Favorilerin seni bekliyor, hemen göz at!' }
-      : { productText: 'Complete your order before your picks sell out.', sheetTitle: 'Your cart is ready 🛍️', sheetText: 'Pick up where you left off.',
+      : { productText: 'Complete your order before your picks sell out.', sheetTitle: 'Picked for you', sheetText: 'Take a look and add it to your basket.', sheetCta: 'Add to basket',
+      kicker: 'PICKED FOR YOU', title: 'Made for your next visit', text: 'A shortcut to what you came back for.', cta: 'Take a look', done: '✓ Opening', toast: 'Your picks are open',
       emailText: 'Your picks are still waiting. Pick up where you left off.', smsText: 'Your favourites are waiting, take a look!' };
   }
   const logo = (domain, cls = '') => domain ? `<img data-uc-logo="${esc(domain)}" alt="" class="${cls}">` : `<span class="uc-logotext ${cls}">${esc(window.UC_BRANDNAME || '')}</span>`;
@@ -950,7 +980,7 @@
     S.scr.append(h(`<div class="uc-dim" id="sc-dim" data-uc-hidden></div>`));
     S.scr.append(h(`<div class="ucp-sheet sc-sheet" id="sc-sheet" data-uc-hidden><div class="grab"></div>
       <div class="sc-srow"><img data-uc-product="0" alt=""><div><div class="sc-st">${esc(P('sheetTitle'))}</div><div class="sc-sx">${bold(P('sheetText', S.discount, S.coupon))}</div></div></div>
-      <div class="sc-code">${esc(S.coupon)}</div><button class="sc-btn" id="sc-go">${esc(P('sheetCta'))}</button></div>`));
+      ${S.noOffer ? '' : `<div class="sc-code">${esc(S.coupon)}</div>`}<button class="sc-btn" id="sc-go">${esc(P('sheetCta'))}</button></div>`));
 
     const T = UC.timeline({ duration: 30, cursor: 'tap' }), B = '#sc-wa .ucw-body';
     let t = 1.2;
@@ -958,20 +988,36 @@
     t += 1.8; T.tap('#sc-ban', t);
     t += 0.3; T.hide('#sc-ban', t, { dur: 0.2 }).show('#sc-wa', t, { anim: 'sheet', dur: 0.45 });
     t += 0.8; T.show('#sc-m1', t, { anim: 'up', dur: 0.3 });
+    const chatFirst = q && cfg.order !== 'product';
+    if (chatFirst) {   // agent asks → shopper answers with context → agent suggests → product card
+      const list = S.scr.querySelector('#sc-wa .ucw-list');
+      ['#sc-q', '#sc-dots', '#sc-a', '#sc-m2', '#sc-btns'].forEach((id) => list.append(list.querySelector(id)));
+      t += 1.6; T.tap('#sc-in', t); T.type('#sc-in', q, t + 0.2, { cps: 24 });
+      t += 0.4 + q.length / 24; T.tap('.ucw-foot span:last-child', t, { travel: 0.3 }).clear('#sc-in', t + 0.1);
+      t += 0.15; T.show('#sc-q', t, { anim: 'up', dur: 0.3 }).chatScroll(B, t);
+      t += 0.4; T.show('#sc-dots', t, { anim: 'fade', dur: 0.2 }).chatScroll(B, t);
+      t += 1.1; T.hide('#sc-dots', t, { dur: 0.01 }).show('#sc-a', t, { anim: 'up', dur: 0.3 }).chatScroll(B, t);
+      t += Math.min(2.6, 0.9 + String(a || '').length / 50);
+      T.show('#sc-m2', t, { anim: 'up', dur: 0.35 }).chatScroll(B, t);
+      t += 0.6; T.show('#sc-btns', t, { anim: 'up', dur: 0.3 }).chatScroll(B, t);
+      t += 2.2;
+    } else {
     t += 1.3; T.show('#sc-m2', t, { anim: 'up', dur: 0.35 }).chatScroll(B, t);
     t += 0.6; T.show('#sc-btns', t, { anim: 'up', dur: 0.3 }).chatScroll(B, t);
-    if (q) {
+    }
+    if (q && !chatFirst) {
       t += 2.2; T.tap('#sc-in', t); T.type('#sc-in', q, t + 0.2, { cps: 24 });
       t += 0.4 + q.length / 24; T.tap('.ucw-foot span:last-child', t, { travel: 0.3 }).clear('#sc-in', t + 0.1);
       t += 0.15; T.show('#sc-q', t, { anim: 'up', dur: 0.3 }).chatScroll(B, t);
       t += 0.4; T.show('#sc-dots', t, { anim: 'fade', dur: 0.2 }).chatScroll(B, t);
       t += 1.1; T.hide('#sc-dots', t, { dur: 0.01 }).show('#sc-a', t, { anim: 'up', dur: 0.3 }).chatScroll(B, t);
       t += Math.min(3.5, 1.2 + String(a || '').length / 45);
-    } else t += 2.4;
+    } else if (!chatFirst) t += 2.4;
     T.tap('#sc-cta', t);
     t += 0.4; T.hide('#sc-wa', t, { anim: 'fade', dur: 0.3 });
     t += 0.5; T.show('#sc-dim', t, { anim: 'fade', dur: 0.3 }).show('#sc-sheet', t, { anim: 'sheet', dur: 0.45 });
     t += 2.4; T.tap('#sc-go', t);
+    if (S.noOffer) T.text('#sc-go', esc(cfg.added || (S.L === TXT.tr ? '✓ Sepete eklendi' : '✓ Added to basket')), t + 0.15).cls('#sc-go', 'ok', t + 0.15);
     T.duration = t + 1.8; window.__UC_DURATION = T.duration;
     return T;
   }
@@ -984,6 +1030,15 @@
       <button class="cta" id="sc-cta">${esc(P('cta'))}</button>
       <div class="ucp-coupon" id="sc-coupon" data-uc-hidden><div class="code">${esc(S.coupon)}</div><button id="sc-copy">${esc(P('copy'))}</button></div>
       <div class="sc-no">${esc(P('close'))}</div>`;
+    if (cfg.layout === 'card' || cfg.layout === 'inline') {   // small on-page card (no overlay, no coupon unless there is one)
+      S.scr.append(h(`<div class="sc-icard${S.mobile ? ' m' : ''}" id="sc-pop" data-uc-hidden>${showImg ? '<img data-uc-product="0" alt="">' : ''}<div class="tx">
+        <div class="sc-kick">${esc(P('kicker'))}</div><b>${bold(P('title', S.discount))}</b><p>${bold(P('text'))}</p>
+        ${S.noOffer ? '' : `<div class="sc-code">${esc(S.coupon)}</div>`}<button class="cta" id="sc-cta">${esc(P('cta'))}</button></div><span class="x">×</span></div>`));
+      const T = UC.timeline({ duration: 12, cursorStart: S.mobile ? null : [600, 300] });
+      let t = 1.2; T.show('#sc-pop', t, { anim: S.mobile ? 'up' : 'left', dur: 0.5 });
+      t += 2.8; T.tap('#sc-cta', t, { travel: 0.9 }).text('#sc-cta', esc(P('done')), t + 0.15).cls('#sc-cta', 'ok', t + 0.15);
+      T.duration = t + 1.8; window.__UC_DURATION = T.duration; return T;
+    }
     S.scr.append(h(`<div class="uc-dim" id="sc-dim" data-uc-hidden></div>`));
     if (S.mobile) {
       S.scr.append(h(`<div class="ucp-sheet sc-sheet sc-psheet" id="sc-pop" data-uc-hidden><div class="grab"></div>${showImg ? '<img class="sc-hero" data-uc-product="0" alt="">' : ''}${inner}</div>`));
@@ -991,15 +1046,16 @@
       S.scr.append(h(`<div class="uc-layer" id="sc-lay" data-uc-hidden><div class="ucp sc-pop${showImg ? ' two' : ''}" id="sc-pop">
         ${showImg ? '<img class="sc-side" data-uc-product="0" alt="">' : ''}<div class="ucp-pad">${inner}</div><div class="ucp-close">×</div></div></div>`));
     }
-    S.scr.append(h(`<div class="ucb-toast sc-toast" id="sc-toast" data-uc-hidden><img data-uc-product="0" alt=""><div><b>${esc(S.coupon)}</b><br>${esc(P('toast', S.coupon))}</div></div>`));
+    S.scr.append(h(`<div class="ucb-toast sc-toast" id="sc-toast" data-uc-hidden><img data-uc-product="0" alt=""><div>${S.noOffer ? '' : `<b>${esc(S.coupon)}</b><br>`}${esc(P('toast', S.coupon))}</div></div>`));
     const T = UC.timeline({ duration: 20, cursorStart: S.mobile ? null : [760, 470] });
     let t = 1.0;
     if (!S.mobile && cfg.trigger !== 'time') { T.move([700, 6], t + 0.9, 0.9); t += 1.1; }   // exit intent: pointer leaves the page
     t += 0.3; T.show('#sc-dim', t, { anim: 'fade', dur: 0.3 });
     if (S.mobile) T.show('#sc-pop', t, { anim: 'sheet', dur: 0.45 }); else T.show('#sc-lay', t, { anim: 'pop', dur: 0.45 });
     t += 2.6; T.tap('#sc-cta', t);
+    if (S.noOffer) { T.text('#sc-cta', esc(P('done')), t + 0.15).cls('#sc-cta', 'ok', t + 0.15); t += 0.6; } else {
     t += 0.3; T.hide('#sc-cta', t, { dur: 0.15 }).show('#sc-coupon', t + 0.1, { anim: 'pop', dur: 0.35 });
-    t += 1.6; T.tap('#sc-copy', t).text('#sc-copy', esc(P('done')), t + 0.15).cls('#sc-copy', 'ok', t + 0.15);
+    t += 1.6; T.tap('#sc-copy', t).text('#sc-copy', esc(P('done')), t + 0.15).cls('#sc-copy', 'ok', t + 0.15); }
     t += 1.3; T.hide(S.mobile ? '#sc-pop' : '#sc-lay', t, { anim: S.mobile ? 'fade' : 'pop', dur: 0.3 }).hide('#sc-dim', t, { dur: 0.3 });
     t += 0.5; T.show('#sc-toast', t, { anim: 'up', dur: 0.4 });
     T.duration = t + 2.4; window.__UC_DURATION = T.duration;
@@ -1649,18 +1705,64 @@
     return T;
   }
 
-  const SCENES = { whatsapp, popup, wheel, push, agent, journey, architect, recommender, clicker, badges, fit };
+  // ---------- Advent calendar (Web Templates): 24 doors, today's door opens, gift edit + optional coupon + tomorrow's clue ----------
+  const ATXT = {
+    tr: { kicker: 'YILBAŞI TAKVİMİ', title: 'Her gün yeni bir sürpriz', sub: 'Her gece 00:00\'da yeni bir kapı açılır.', locked: 'Gece yarısı açılır',
+      edit: 'Biraz ışıltı', text: 'Bugünün seçkisi: ışıltıyı sevenler için takılar.', cta: 'Seçkiyi keşfet', clue: 'Yarının ipucu: kış sabahları için sıcak bir dokunuş ☕',
+      codeLabel: 'Bugünün kodu', copied: '✓ Kopyalandı', today: 'BUGÜN', shopping: '✓ Seçki açılıyor' },
+    en: { kicker: 'ADVENT CALENDAR', title: 'One door a day', sub: 'A new door opens every night at midnight.', locked: 'Opens at midnight',
+      edit: 'A little sparkle', text: 'Today\'s edit: jewelry for someone who loves a little sparkle.', cta: 'Shop the edit', clue: 'Tomorrow\'s clue: something cosy for slow winter mornings ☕',
+      codeLabel: 'Today\'s code', copied: '✓ Copied', today: 'TODAY', shopping: '✓ Opening the edit' },
+  };
+  function advent(cfg) {
+    if (!cfg.theme) cfg.theme = 'christmas';
+    const S = setup(cfg), A = S.L === TXT.tr ? ATXT.tr : ATXT.en, M = S.mobile;
+    const val = (k) => (cfg[k] != null && cfg[k] !== '' ? cfg[k] : A[k]);
+    const days = Math.max(6, Math.min(31, +cfg.days || 24)), day = Math.max(1, Math.min(days, +cfg.day || 14));
+    const COLS = M ? 4 : 8, palette = ['#b3132b', '#1f6b3a', '#c99a2e', '#0f3d5c'];
+    const doors = Array.from({ length: days }, (_, i) => {
+      const d = i + 1, st = d < day ? 'past' : d === day ? 'today' : 'future';
+      return `<div class="door ${st}" id="sc-door${d}" style="--dc:${palette[(d * 7) % palette.length]}"><span class="n">${d}</span>${st === 'past' ? '<span class="ck">✓</span>' : st === 'future' ? '<span class="lk">🔒</span>' : `<span class="td">${esc(A.today)}</span>`}</div>`;
+    }).join('');
+    const imgs = [0, 1, 2].map((i) => `<img data-uc-product="${i}" alt="">`).join('');
+    S.scr.append(h(`<div class="uc-dim" id="sc-dim" data-uc-hidden></div>`));
+    S.scr.append(h(`<div class="sc-adv${M ? ' m' : ''}" id="sc-adv" data-uc-hidden>
+      <div class="hd"><div class="k">${esc(val('kicker'))}</div><h2>${bold(val('title'))}</h2><p>${esc(val('sub'))}</p></div>
+      <div class="grid" style="grid-template-columns:repeat(${COLS},1fr)">${doors}</div>
+      <div class="tip" id="sc-tip" data-uc-hidden>🔒 ${esc(val('locked'))}</div>
+      <div class="reveal" id="sc-rev" data-uc-hidden><div class="rk">🎁 ${esc(A.today)} · ${day}</div><h3>${bold(val('edit'))}</h3><p>${bold(val('text'))}</p>
+        <div class="imgs">${imgs}</div>
+        ${S.noOffer ? '' : `<div class="code"><small>${esc(A.codeLabel)}</small><b>${esc(S.coupon)}</b><button id="sc-copy">${esc(S.L === TXT.tr ? 'Kopyala' : 'Copy')}</button></div>`}
+        <button class="cta" id="sc-cta">${esc(val('cta'))}</button>
+        <div class="clue">✨ ${bold(val('clue'))}</div></div></div>`));
+    const T = UC.timeline({ duration: 24, cursorStart: M ? null : [1150, 650] });
+    let t = 0.8;
+    T.show('#sc-dim', t, { anim: 'fade', dur: 0.3 }).show('#sc-adv', t, { anim: 'pop', dur: 0.5 });
+    const next = day < days ? day + 1 : null;
+    t += 1.6;
+    if (next) { T.tap('#sc-door' + next, t, { travel: 0.9, press: false }); T.show('#sc-tip', t + 0.1, { anim: 'pop', dur: 0.25 }); T.cls('#sc-door' + next, 'shake', t + 0.05, { until: t + 0.6 }); t += 1.6; T.hide('#sc-tip', t, { dur: 0.2 }); }
+    t += 0.3; T.tap('#sc-door' + day, t, { travel: 0.8 });
+    T.cls('#sc-door' + day, 'open', t + 0.1);
+    t += 0.7; T.show('#sc-rev', t, { anim: 'pop', dur: 0.45 });
+    t += 2.4;
+    if (!S.noOffer) { T.tap('#sc-copy', t, { travel: 0.7 }).text('#sc-copy', esc(A.copied), t + 0.15).cls('#sc-copy', 'ok', t + 0.15); t += 1.4; }
+    T.tap('#sc-cta', t, { travel: 0.6 }).text('#sc-cta', esc(cfg.done || A.shopping), t + 0.15).cls('#sc-cta', 'ok', t + 0.15);
+    T.duration = t + 2.0; window.__UC_DURATION = T.duration;
+    return T;
+  }
+
+  const SCENES = { whatsapp, popup, wheel, push, agent, journey, architect, recommender, clicker, badges, fit, advent };
   // forgiving type names (agents sometimes use the product or template name instead of the scene type)
   const ALIASES = { clickergame: 'clicker', 'clicker-game': 'clicker', game: 'clicker', tap: 'clicker', tapgame: 'clicker', scratch: 'wheel', spin: 'wheel', spintowin: 'wheel',
     gamification: 'wheel', webtemplates: 'popup', 'web-templates': 'popup', webtemplate: 'popup', onsite: 'popup', exitintent: 'popup', lead: 'popup', newsletter: 'popup',
     webpush: 'push', apppush: 'push', notification: 'push', agentone: 'agent', chat: 'agent', assistant: 'agent', smartrecommender: 'recommender',
-    recommendation: 'recommender', recommendations: 'recommender', badge: 'badges', productbadges: 'badges', sizeguide: 'fit', size: 'fit', fitcheck: 'fit', cart: 'fit', cartmessage: 'fit', socialproof: 'badges', datamatch: 'badges', fbt: 'recommender', search: 'recommender', story: 'journey', personalization: 'journey', flow: 'architect' };
+    recommendation: 'recommender', recommendations: 'recommender', badge: 'badges', productbadges: 'badges', calendar: 'advent', adventcalendar: 'advent', countdown: 'advent', sizeguide: 'fit', size: 'fit', fitcheck: 'fit', cart: 'fit', cartmessage: 'fit', socialproof: 'badges', datamatch: 'badges', fbt: 'recommender', search: 'recommender', story: 'journey', personalization: 'journey', flow: 'architect' };
   window.UC.scene = function (cfg) {
     cfg = cfg || {};
     let key = String(cfg.type || '').toLowerCase().replace(/[\s_]+/g, '');
     if (!SCENES[key] && ALIASES[key]) { if (key === 'search' && !cfg.widget) cfg.widget = 'search'; key = ALIASES[key]; }
     const f = SCENES[key];
-    if (!f) throw new Error('UC.scene: unknown type "' + cfg.type + '" (use whatsapp, popup, wheel, clicker, badges, fit, push, agent, recommender, journey or architect)');
+    if (!f) throw new Error('UC.scene: unknown type "' + cfg.type + '" (use whatsapp, popup, wheel, clicker, badges, fit, advent, push, agent, recommender, journey or architect)');
     cfg.type = key;
     return f(cfg);
   };
