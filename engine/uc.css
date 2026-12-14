@@ -1016,3 +1016,17 @@ img.uc-tile { object-position: left center !important; }
 .sc-adv .reveal .cta { width: 100%; height: 48px; border-radius: 10px; background: linear-gradient(135deg, #b81d33, #8e1426); color: #fff; font: 800 15px/1 var(--font); box-shadow: inset 0 0 0 1.5px rgba(243,220,148,.6); }
 .sc-adv .reveal .cta.ok { background: #1d5c3f; }
 .sc-adv .reveal .clue { margin-top: 12px; font-size: 13px; color: #1d5c3f; background: #eef5ef; border: 1px solid #cfe3d4; border-radius: 10px; padding: 9px 12px; }
+
+/* falling theme layer + frost */
+.uc-deco .fall { position: absolute; inset: 0; }
+.uc-deco .fall i { position: absolute; left: 0; top: 0; font-style: normal; will-change: transform; }
+.uc-deco .fall.snow i { border-radius: 50%; background: radial-gradient(circle at 40% 35%, #fff 0 55%, rgba(255,255,255,.7) 75%, rgba(255,255,255,0) 100%); box-shadow: 0 0 2px rgba(90,110,140,.55), 0 0 6px rgba(255,255,255,.8); }
+.uc-deco .fall.conf i { border-radius: 1px; box-shadow: 0 1px 2px rgba(0,0,0,.2); }
+.uc-deco .fall.heart i { color: #ff4d79; text-shadow: 0 1px 3px rgba(0,0,0,.2); line-height: 1; }
+.uc-deco .frost { position: absolute; inset: 0; }
+.uc-theme-christmas .uc-deco .frost { background: radial-gradient(130% 95% at 50% 45%, transparent 62%, rgba(200,225,255,.55) 100%); }
+.uc-theme-newyear .uc-deco .frost { background: radial-gradient(130% 95% at 50% 45%, transparent 62%, rgba(212,175,55,.28) 100%); }
+.uc-theme-valentine .uc-deco .frost { background: radial-gradient(130% 95% at 50% 45%, transparent 62%, rgba(255,120,160,.28) 100%); }
+.uc-deco .cap { position: absolute; left: 0; top: 0; width: 100%; height: 22px; filter: drop-shadow(0 2px 2px rgba(80,100,130,.35)); }
+[data-surface="mobile"] .uc-deco .cap { top: 44px; height: 14px; }
+:is(.uc-theme-christmas, .uc-theme-newyear, .uc-theme-valentine) .uc-deco .bits i { display: none; }

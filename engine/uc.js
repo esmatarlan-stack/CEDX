@@ -173,6 +173,7 @@
       (this._chatInners || []).forEach((i) => { i.__ucChat = 0; });
       const acts = this.actions.filter((a) => a.at <= t + 1e-9).sort((a, b) => a.at - b.at || a.i - b.i);
       for (const a of acts) a.fn(t);
+      (window.UC_FRAME_HOOKS || []).forEach((f) => { try { f(t); } catch (e) {} });
       this._pointer(t);
     }
     _pointer(t) {
@@ -951,7 +952,26 @@
       if (th.confetti && rnd() < 0.6) return `<i class="cf" style="left:${x}%;top:${y}%;width:${(sz / 2.2).toFixed(0)}px;height:${(sz / 5).toFixed(0)}px;background:${th.confetti[Math.floor(rnd() * th.confetti.length)]};opacity:${op};rotate:${r}deg"></i>`;
       return `<i style="left:${x}%;top:${y}%;font-size:${sz}px;opacity:${op};color:${th.glyphColor};rotate:${r}deg">${th.glyphs[Math.floor(rnd() * th.glyphs.length)]}</i>`;
     }).join('');
-    scr.append(h(`<div class="uc-deco" aria-hidden="true"><div class="bits">${bits}</div>${garland}</div>`));
+    // Falling layer: snow (Christmas), gold confetti (New Year), hearts (Valentine). Positions are a pure function of the
+    // timeline time, so live play, GIF / MP4 export and the thumbnail all show the same frame.
+    const mob = (document.documentElement.dataset.surface === 'mobile'), FW = mob ? 390 : 1280, FH = mob ? 844 : 720;
+    const kind = th.snow ? 'snow' : th.confetti ? 'conf' : k === 'valentine' ? 'heart' : null;
+    let fall = '';
+    if (kind) {
+      const N = kind === 'snow' ? (mob ? 55 : 110) : (mob ? 30 : 60);
+      const P = Array.from({ length: N }, () => ({ x: rnd() * FW, y: rnd() * FH, v: (kind === 'snow' ? 28 : 45) + rnd() * 60, a: 8 + rnd() * 22, w: 0.6 + rnd() * 1.4, ph: rnd() * 6.28,
+        s: kind === 'snow' ? 3 + rnd() * 7 : 6 + rnd() * 8, r: rnd() * 360, rv: (rnd() - 0.5) * 240, c: th.confetti ? th.confetti[Math.floor(rnd() * th.confetti.length)] : '' }));
+      fall = `<div class="fall ${kind}">` + P.map((q) => kind === 'snow' ? `<i style="width:${q.s.toFixed(1)}px;height:${q.s.toFixed(1)}px;opacity:${(0.55 + q.s / 22).toFixed(2)}"></i>`
+        : kind === 'conf' ? `<i style="width:${(q.s * 0.9).toFixed(0)}px;height:${(q.s * 0.4).toFixed(0)}px;background:${q.c}"></i>` : `<i style="font-size:${(q.s * 1.4).toFixed(0)}px">♥</i>`).join('') + '</div>';
+      (window.UC_FRAME_HOOKS = window.UC_FRAME_HOOKS || []).push((t) => {
+        const els = document.querySelectorAll('.uc-deco .fall i');
+        els.forEach((el, i) => { const q = P[i]; if (!q) return; const y = ((q.y + q.v * t) % (FH + 30)) - 15, x = q.x + Math.sin(q.ph + t * q.w) * q.a;
+          el.style.transform = `translate(${x.toFixed(1)}px,${y.toFixed(1)}px)` + (kind === 'snow' ? '' : ` rotate(${(q.r + q.rv * t).toFixed(0)}deg)`); });
+      });
+    }
+    const cap = th.snow ? `<svg class="cap" viewBox="0 0 1000 30" preserveAspectRatio="none"><path d="M0 0 H1000 V10 ${Array.from({ length: 25 }, (_, i) => { const x = 1000 - i * 40; return `Q ${x - 20} ${14 + (i % 3) * 7} ${x - 40} ${9 + (i % 2) * 3}`; }).join(' ')} V0 Z" fill="#fff"/></svg>` : '';
+    scr.append(h(`<div class="uc-deco" aria-hidden="true"><div class="frost"></div><div class="bits">${bits}</div>${fall}${cap}${garland}</div>`));
+    requestAnimationFrame(() => (window.UC_FRAME_HOOKS || []).forEach((f) => f(0)));
     root.dataset.themeTag = th.tag;
   }
   // texts without a coupon, used when coupon=NONE or discount=0
