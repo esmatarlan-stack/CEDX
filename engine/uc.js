@@ -903,13 +903,29 @@
   function demoStore(I, cfg, name, domain, tr) {
     const L = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? v[tr ? 'tr' : 'en'] : v);
     const items = I.items.map(([src0, n]) => { const src = L(src0); return [src.startsWith('data:') ? src.replace(/BRAND/g, encodeURIComponent(String(name).toUpperCase().slice(0, 12))) : src, L(n)]; });
-    if (!(cfg.images && String(cfg.images).length)) { window.UC_IMAGES = items.map((x) => x[0]); window.UC_PNAMES = items.map((x) => x[1]); }
+    const shelf = items.slice();
+    if (!(cfg.images && String(cfg.images).length)) {
+      // The product the use case names (e.g. productTitle=Tofu) leads: a matching demo item moves first, otherwise a drawn
+      // tile with its name is shown instead of an unrelated demo photo.
+      const want = String(cfg.productTitle || cfg.landTitle || '').trim();
+      if (want) {
+        const w = want.toLowerCase(), j = items.findIndex((x) => { const n = String(x[1] || '').toLowerCase(); return n && (w.includes(n) || n.includes(w)); });
+        if (j > 0) items.unshift(items.splice(j, 1)[0]);
+        else if (j < 0 && want.length <= 40) {
+          const c = '#' + String(cfg.color || '10296E').replace(/[^0-9a-f]/gi, '').slice(0, 6);
+          const lines = xs(want).split(/\s+/).reduce((a, wd) => { const l = a[a.length - 1]; if (l && (l + ' ' + wd).length <= 14) a[a.length - 1] = l + ' ' + wd; else a.push(wd); return a; }, []).slice(0, 3);
+          const tx = lines.map((l, i) => `<text x="300" y="${300 - (lines.length - 1) * 34 + i * 68}" text-anchor="middle" font-family="Arial" font-weight="700" font-size="56" fill="${c}">${l}</text>`).join('');
+          items.unshift(['data:image/svg+xml;utf8,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="600" height="600" viewBox="0 0 600 600"><rect width="600" height="600" fill="#f4f5f8"/><circle cx="300" cy="300" r="210" fill="${c}" opacity=".08"/><circle cx="300" cy="300" r="150" fill="#fff"/>${tx}</svg>`), want]);
+        }
+      }
+      window.UC_IMAGES = items.map((x) => x[0]); window.UC_PNAMES = items.map((x) => x[1]);
+    }
     const key = Object.keys(INDUSTRIES).find((k) => INDUSTRIES[k] === I), V = IND_VOCAB[key] && IND_VOCAB[key][tr ? 'tr' : 'en'];
     if (V) Object.keys(V).forEach((k) => { if (cfg[k] == null || cfg[k] === '') cfg[k] = V[k]; });
     const hero = L(I.hero), lg = domain ? `<img data-uc-logo="${esc(domain)}" alt="" class="lgi">` : '';
     return `<div class="uc-demo"><div class="nb">${lg}<span class="lg">${esc(name)}</span><nav>${L(I.nav).map((x) => `<span>${esc(x)}</span>`).join('')}</nav><span class="ic"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 5-6 8-6s6.5 2 8 6"/></svg><svg viewBox="0 0 24 24"><path d="M3 4h2l2.4 11h11L21 7H6.2"/><circle cx="9" cy="20" r="1.4"/><circle cx="18" cy="20" r="1.4"/></svg></span></div>
       <div class="hero"${I.hero.img ? '' : ' data-plain'}>${I.hero.img ? `<img src="${esc(I.hero.img)}" alt="">` : ''}${I.hero.emoji ? `<span class="deco">${I.hero.emoji}</span>` : ''}<div class="tx"><h1>${esc(hero[0])}</h1><p>${esc(hero[1])}</p><b>${esc(hero[2])}</b></div></div>
-      <div class="row"><h3>${esc(L(I.row))}</h3><div class="grid">${items.slice(0, 4).map(([src, n]) => `<div class="it"><img src="${esc(src)}" alt=""><span>${esc(n)}</span></div>`).join('')}</div></div></div>`;
+      <div class="row"><h3>${esc(L(I.row))}</h3><div class="grid">${shelf.slice(0, 4).map(([src, n]) => `<div class="it"><img src="${esc(src)}" alt=""><span>${esc(n)}</span></div>`).join('')}</div></div></div>`;
   }
   // ---------- Seasonal themes (theme=christmas | newyear | valentine | halloween) ----------
   // Static, deterministic decorations (so GIF / MP4 frames are identical every time) + a festive accent on cards.
@@ -1715,26 +1731,26 @@
       codeLabel: 'Today\'s code', copied: '✓ Copied', today: 'TODAY', shopping: '✓ Opening the edit' },
   };
   function advent(cfg) {
-    if (!cfg.theme) cfg.theme = 'christmas';
+    if (!cfg.theme) cfg.theme = 'christmas'; document.documentElement.classList.add('uc-has-adv');
     const S = setup(cfg), A = S.L === TXT.tr ? ATXT.tr : ATXT.en, M = S.mobile;
     const val = (k) => (cfg[k] != null && cfg[k] !== '' ? cfg[k] : A[k]);
     const days = Math.max(6, Math.min(31, +cfg.days || 24)), day = Math.max(1, Math.min(days, +cfg.day || 14));
-    const COLS = M ? 4 : 8, palette = ['#b3132b', '#1f6b3a', '#c99a2e', '#0f3d5c'];
+    const COLS = M ? 4 : 8, palette = ['linear-gradient(160deg,#a0182c,#6d0f1e)', 'linear-gradient(160deg,#1d5c3f,#103a28)', 'linear-gradient(160deg,#f6efdc,#e4d6b0)', 'linear-gradient(160deg,#7a1424,#4d0b16)', 'linear-gradient(160deg,#245f45,#153d2c)'];
     const doors = Array.from({ length: days }, (_, i) => {
       const d = i + 1, st = d < day ? 'past' : d === day ? 'today' : 'future';
-      return `<div class="door ${st}" id="sc-door${d}" style="--dc:${palette[(d * 7) % palette.length]}"><span class="n">${d}</span>${st === 'past' ? '<span class="ck">✓</span>' : st === 'future' ? '<span class="lk">🔒</span>' : `<span class="td">${esc(A.today)}</span>`}</div>`;
+      return `<div class="door ${st}" id="sc-door${d}" style="--dc:${palette[(d * 3 + (d >> 2)) % palette.length]}"><span class="n">${d}</span>${st === 'past' ? '<span class="ck">✓</span>' : st === 'future' ? '<span class="lk">🔒</span>' : `<span class="td">${esc(A.today)}</span>`}</div>`;
     }).join('');
     const imgs = [0, 1, 2].map((i) => `<img data-uc-product="${i}" alt="">`).join('');
     S.scr.append(h(`<div class="uc-dim" id="sc-dim" data-uc-hidden></div>`));
     S.scr.append(h(`<div class="sc-adv${M ? ' m' : ''}" id="sc-adv" data-uc-hidden>
-      <div class="hd"><div class="k">${esc(val('kicker'))}</div><h2>${bold(val('title'))}</h2><p>${esc(val('sub'))}</p></div>
+      ${(() => { const n = M ? 12 : 26, c = ['#ff4d4d', '#ffd34d', '#4dd38a', '#6ec6ff', '#ff9a3c']; return `<svg class="lights" viewBox="0 0 1000 40" preserveAspectRatio="none"><path d="M0 4 Q 125 30 250 6 T 500 6 T 750 6 T 1000 4" fill="none" stroke="#0a1f15" stroke-width="2.5"/>${Array.from({ length: n }, (_, i) => { const x = (i + 0.5) * 1000 / n, y = 6 + 18 * Math.abs(Math.sin(Math.PI * x / 250)); return `<circle cx="${x}" cy="${y + 6}" r="13" fill="${c[i % 5]}" opacity=".28"/><ellipse cx="${x}" cy="${y + 6}" rx="5" ry="7" fill="${c[i % 5]}"/>`; }).join('')}</svg>`; })()}<span class="corner l">🎄</span><span class="corner r">🎁</span><div class="hd"><div class="k">${esc(val('kicker'))}</div><h2>${bold(val('title'))}</h2><p>${esc(val('sub'))}</p></div>
       <div class="grid" style="grid-template-columns:repeat(${COLS},1fr)">${doors}</div>
       <div class="tip" id="sc-tip" data-uc-hidden>🔒 ${esc(val('locked'))}</div>
-      <div class="reveal" id="sc-rev" data-uc-hidden><div class="rk">🎁 ${esc(A.today)} · ${day}</div><h3>${bold(val('edit'))}</h3><p>${bold(val('text'))}</p>
+      <div class="reveal" id="sc-rev" data-uc-hidden><div class="band"><div class="rk">★ ${esc(A.today)} · ${day} ★</div><svg class="gift" viewBox="0 0 100 100"><rect x="14" y="44" width="72" height="48" rx="5" fill="#b81d33"/><rect x="8" y="32" width="84" height="16" rx="4" fill="#d22a42"/><rect x="45" y="32" width="10" height="60" fill="#f3dc94"/><path d="M50 32 C 36 10, 18 18, 30 30 Z" fill="#f3dc94" stroke="#b8913a" stroke-width="2"/><path d="M50 32 C 64 10, 82 18, 70 30 Z" fill="#f3dc94" stroke="#b8913a" stroke-width="2"/><circle cx="50" cy="31" r="5" fill="#b8913a"/><g fill="#f3dc94"><path d="M12 14l2 5 5 2-5 2-2 5-2-5-5-2 5-2z"/><path d="M88 10l1.5 4 4 1.5-4 1.5-1.5 4-1.5-4-4-1.5 4-1.5z"/></g></svg></div><div class="body"><h3>${bold(val('edit'))}</h3><p>${bold(val('text'))}</p>
         <div class="imgs">${imgs}</div>
         ${S.noOffer ? '' : `<div class="code"><small>${esc(A.codeLabel)}</small><b>${esc(S.coupon)}</b><button id="sc-copy">${esc(S.L === TXT.tr ? 'Kopyala' : 'Copy')}</button></div>`}
         <button class="cta" id="sc-cta">${esc(val('cta'))}</button>
-        <div class="clue">✨ ${bold(val('clue'))}</div></div></div>`));
+        <div class="clue">✨ ${bold(val('clue'))}</div></div></div></div>`));
     const T = UC.timeline({ duration: 24, cursorStart: M ? null : [1150, 650] });
     let t = 0.8;
     T.show('#sc-dim', t, { anim: 'fade', dur: 0.3 }).show('#sc-adv', t, { anim: 'pop', dur: 0.5 });
